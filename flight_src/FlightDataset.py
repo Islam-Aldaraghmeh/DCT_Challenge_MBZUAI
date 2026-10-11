@@ -203,6 +203,12 @@ class FlightRowBuilder:
         ly28 = ratio(cp, cs, T0 - 28 - 364, T0 - 364)
         yoy_trend = r28 / ly28
 
+        # Diagnostics, NOT model features (adding share / LF history as features
+        # was tested and did not improve the backtest). share_trend feeds the
+        # low-confidence flag in train_validation_utils.confidence_flags.
+        share_yoy364 = ratio(cp, cx, D - 367, D - 360)
+        share_trend = share28 / ratio(cp, cx, T0 - 28 - 364, T0 - 364)
+
         prev = prev_op[T0]
         has_prev = prev >= 0
         r_last = np.where(has_prev, p[np.clip(prev, 0, n - 1)] / np.maximum(s[np.clip(prev, 0, n - 1)], 1), np.nan)
@@ -239,6 +245,8 @@ class FlightRowBuilder:
             "lf28": lf28, "share28": share28, "ops28": ops28,
             "wd8": wd8,
             "yoy364": yoy364, "yoy354": yoy354, "yoy_trend": yoy_trend,
+            "share_yoy364": share_yoy364,     # diagnostic
+            "share_trend": share_trend,       # diagnostic (confidence flag)
             "route_age": route_age,
             "naive_ratio": naive,
             # targets / bookkeeping

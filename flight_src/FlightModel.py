@@ -24,6 +24,9 @@ there is no history. The loss is unchanged; "no change" just becomes the
 trees' natural default. In a 3-fold backtest this improved P2P WAPE in every
 fold (mean 19.78% -> 19.32%).
 """
+
+
+
 import joblib
 import numpy as np
 import pandas as pd
@@ -38,7 +41,6 @@ DEFAULT_PARAMS = dict(
     max_leaf_nodes=31,
     min_samples_leaf=200,
     l2_regularization=1.0,
-    early_stopping=False,
 )
 
 # Groups used for the sensitivity analysis (permutation importance)

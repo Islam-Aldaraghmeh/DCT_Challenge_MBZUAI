@@ -79,6 +79,21 @@ def evaluate(scored, pred_col="p2p_hat", baselines=True, horizon_bucket=None,
     return res
 
 
+def confidence_flags(rows, low=0.7, high=1.5):
+    """
+    True where the route's recent history and last year disagree strongly:
+    P2P per seat (yoy_trend) or P2P share (share_trend) over the last 28 days
+    is below `low` x or above `high` x the same 28 days one year earlier.
+
+    A regime may be starting or ending, so the forecast is less reliable.
+    In the 3-fold backtest, flagged forecasts covered ~11% of P2P with ~30%
+    WAPE, against ~18% for the rest. Pulling flagged forecasts toward last
+    year did NOT help on average, so this is a warning, not a correction.
+    """
+    trends = rows[["yoy_trend", "share_trend"]].astype(float)
+    return ((trends < low) | (trends > high)).any(axis=1)
+
+
 def score(model, rows, **predict_kwargs):
     return pd.concat([rows, model.predict(rows, **predict_kwargs)], axis=1)
 
