@@ -20,7 +20,8 @@ from scipy.optimize import lsq_linear
 
 SCHEDULE = ["sched_0", "sched_1"]
 DEMAND = ["demand_0", "demand_1"]
-PAIRS = [SCHEDULE, DEMAND]          # same-day + next-day effect of one signal
+OWN = ["own_0", "own_1"]            # own-country P2P surprise (the simulator's bridge)
+PAIRS = [SCHEDULE, DEMAND, OWN]     # same-day + next-day effect of one signal
 
 
 class FlightHotelBridge:

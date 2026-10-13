@@ -99,12 +99,14 @@ class FlightDataProcessor:
             df[f"{col}_code"] = df[col].map(mapping).astype(float)
 
         if self.country_attributes is not None:
+            print("Country attributes merged")
             cols = [c for c in COUNTRY_ATTRIBUTE_COLS if c in self.country_attributes]
             df = df.merge(
                 self.country_attributes[["Departure Country Name"] + cols],
                 on="Departure Country Name", how="left",
             )
         if self.city_attributes is not None:
+            print("City attributes merged")
             cols = [c for c in CITY_ATTRIBUTE_COLS if c in self.city_attributes]
             df = df.merge(
                 self.city_attributes[["Departure Country Name", "Departure City"] + cols],

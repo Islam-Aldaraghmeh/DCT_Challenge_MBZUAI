@@ -232,14 +232,18 @@ class Calendar:
 # =====================================================================
 
 COUNTRY_ATTRIBUTE_COLS = [
-    "population_m",           # population, millions
-    "gdp_per_capita_usd",
-    "uae_diaspora_k",         # nationals living in the UAE, thousands
-    "visa_on_arrival",        # 1 if visa-free / visa on arrival for UAE
+    "S_population_log_scaled_country",
+    "E_gdp_ppp_log_scaled_country",
+    "U_urban_share_scaled_country",
+    "G_distance_log_scaled_country",
+    
 ]
 
 CITY_ATTRIBUTE_COLS = [
-    "distance_km",            # great-circle distance to AUH
+    "S_population_log_scaled_city",
+    "E_gdp_ppp_log_scaled_city",
+    "U_urban_share_scaled_city",
+    "G_distance_log_scaled_city",
 ]
 
 
