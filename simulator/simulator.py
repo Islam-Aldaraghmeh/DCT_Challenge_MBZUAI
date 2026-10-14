@@ -384,16 +384,17 @@ class Simulator:
     # =================================================================
 
     def forecast_p2p(self, route, load_factor=None, transfer_share=None, freq="month"):
-        """P2P passengers for one route in the period, optionally with a planner's load factor / transfer share."""
+        """P2P passengers for one route in the period. load_factor / transfer_share: period averages the
+        model's daily forecast is scaled to (see network.at_average); unset: the model's own."""
         r = self.find_route(route)
-        model, processor, builder = self._flight
-        sub = self.flight_grid[route_ids(self.flight_grid) == r]
-        rows = builder.build(processor.transform(sub), processor, self.start, self.start, routes={r})
-        rows = rows[rows["date"] <= self.end]
-        p = model.predict(rows, lf_override=as_fraction(load_factor) if load_factor is not None else None,
-                          share_override=1 - as_fraction(transfer_share) if transfer_share is not None else None)
-        t = rows[["date", "seats"]].assign(load_factor=p["lf_hat"].to_numpy(), p2p_share=p["share_hat"].to_numpy(),
-                                           p2p=p["p2p_hat"].to_numpy()).reset_index(drop=True)
+        m = N.model_days(self, r)
+        if m is None:
+            raise ValueError(f"'{r}' has no flights in the period")
+        m = N.at_average(m, as_fraction(load_factor) if load_factor is not None else None,
+                         1 - as_fraction(transfer_share) if transfer_share is not None else None)
+        t = pd.DataFrame({"date": m["date"], "seats": m["seats"], "load_factor": m["lf"], "p2p_share": m["share"],
+                          "p2p": m["seats"] * m["lf"] * m["share"]}).reset_index(drop=True)
+        t = t[t["date"] <= self.end]
         if freq == "day":
             lo, hi = U.apply_band(t.set_index("date")["p2p"], self.start, self.flight_band("d", route=r))
             return t.assign(**{"p2p low": lo.to_numpy(), "p2p high": hi.to_numpy()}).round(3)
@@ -510,11 +511,14 @@ class Simulator:
             if region is not None:
                 sel = sel[sel["Departure Country Name"].map(self.region_of) == region]
             daily = lambda x: x.groupby(["origin", "date"]).agg(actual=("p2p", "sum"), forecast=("p2p_hat", "sum")).reset_index()
-            if sel.empty and route is not None:
-                errors = pd.concat([U.past_errors(daily(g), freq, last, len(self.engine.dates)) for _, g in b.groupby("route_id")])
+            if sel.empty and route is not None:                # a typical route: every back-test route's errors
+                typical = ("flight typical route", freq)
+                if typical not in bands:
+                    bands[typical] = U.band_table(pd.concat([U.past_errors(daily(g), freq, last, len(self.engine.dates))
+                                                             for _, g in b.groupby("route_id")]))
+                bands[key] = bands[typical]
             else:
-                errors = U.past_errors(daily(sel), freq, last, len(self.engine.dates))
-            bands[key] = U.band_table(errors)
+                bands[key] = U.band_table(U.past_errors(daily(sel), freq, last, len(self.engine.dates)))
         return bands[key]
 
     def _with_bands(self, t, columns, table):

@@ -1,0 +1,9 @@
+# Python 3.10+. Versions the models were trained and tested with (scikit-learn must match to load them).
+numpy==2.2.6
+pandas==2.3.3
+scipy==1.15.3
+scikit-learn==1.7.2
+joblib==1.6.0
+matplotlib==3.10.9
+fastapi==0.143.0
+uvicorn==0.54.0

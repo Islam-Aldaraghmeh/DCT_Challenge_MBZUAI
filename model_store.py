@@ -192,6 +192,14 @@ def _flight_grid():
     return build_flight_grid(load_data(DATA_DIR, "flight"))
 
 
+@artifact("data/flight_raw", "flight_data.xlsx as given (every column), for the API's flight tables")
+def _flight_raw():
+    from flight_src.dataset_processing import load_data
+    raw = load_data(DATA_DIR, "flight")
+    raw["Date"] = pd.to_datetime(raw["Date"])
+    return raw
+
+
 @artifact("data/hotel_train", "daily hotel grid per nationality + DOMESTIC, to 31 Jul 2025 (train files)")
 def _hotel_train():
     from hotel_src.data import load_hotel

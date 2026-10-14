@@ -6,7 +6,8 @@ route carries under its settings.
     enabled                       False: not flying
     pattern                       "as scheduled", or a weekly pattern ("daily", "Mon Wed Fri", ...)
     seats                         seats per operating day (as scheduled: the period's average)
-    load_factor, transfer_share   NaN: the flight model's forecast
+    load_factor, transfer_share   NaN: the flight model's forecast; a value: the period average (the model's
+                                  day-to-day pattern scaled to it - see at_average)
     dated                         changes for some dates only: (setting, value, start, end), in order;
                                   on each day the last one covering it wins
     start, end                    added routes only: first / last day flown (NaT: the whole period)
@@ -137,7 +138,9 @@ def _add(sim, net, country, city, airline, seats, pattern, p):
         if p.get("region") is None:
             raise ValueError(f"No region for '{country}': pass region= (one of {A.regions()})")
         sim.add_country(country, p["region"])
-    row = pd.DataFrame([[country, city, airline, True, pattern_name(pattern), float(seats), np.nan, np.nan, (),
+    lf, ts = p.get("load_factor"), p.get("transfer_share")
+    row = pd.DataFrame([[country, city, airline, True, pattern_name(pattern), float(seats),
+                         np.nan if lf is None else lf, np.nan if ts is None else ts, (),
                          p.get("start"), p.get("end"), True]], columns=COLUMNS, index=[rid])
     row[["start", "end"]] = row[["start", "end"]].astype("datetime64[ns]")
     return pd.concat([net, row])
@@ -198,13 +201,10 @@ def changed(sim, net, rid):
     return bool(row["added"]) or bool(row["dated"]) or _base(row) != _scheduled(sim, rid)
 
 
-def route_forecast(sim, net, rid):
-    """Daily P2P over the period [days] for the route as set in `net`."""
-    dates = sim.engine.dates
-    if rid not in net.index:
-        return np.zeros(len(dates))
-    row = net.loc[rid]
-    settings, day = [_base(row)], np.zeros(len(dates), int)          # setting in force each day
+def _day_settings(row, dates):
+    """The settings a route uses over the period, and which one is in force each day (dated changes: the last
+    one covering a day wins)."""
+    settings, day = [_base(row)], np.zeros(len(dates), int)
     for col, v, start, end in row["dated"]:
         inside = (dates >= (start or dates[0])) & (dates <= (end or dates[-1]))
         for k in np.unique(day[inside]):
@@ -213,61 +213,140 @@ def route_forecast(sim, net, rid):
             if tuple(s) not in settings:
                 settings.append(tuple(s))
             day[inside & (day == k)] = settings.index(tuple(s))
-    out = np.zeros(len(dates))
+    return settings, day
+
+
+def _outside_life(row, dates):
+    """An added route's days before its first / after its last day."""
+    if not row["added"]:
+        return np.zeros(len(dates), bool)
+    return (dates < (_date(row["start"]) or dates[0])) | (dates > (_date(row["end"]) or dates[-1]))
+
+
+def route_forecast(sim, net, rid):
+    """Daily P2P over the period [days] for the route as set in `net`."""
+    dates = sim.engine.dates
+    if rid not in net.index:
+        return np.zeros(len(dates))
+    row = net.loc[rid]
+    if not row["dated"] and _base(row) == _scheduled(sim, rid):          # as scheduled: one batch for every route
+        return _scheduled_p2p(sim).get(rid, np.zeros(len(dates)))
+    return route_detail(sim, net, rid)["p2p"].to_numpy()
+
+
+def route_detail(sim, net, rid):
+    """
+    Per day of the period, the flight model's forecast for the route as set in `net`: seats, load factor,
+    P2P share (NaN on days it does not fly) and P2P passengers. A planner's load factor / transfer share is the
+    average over the days its setting is in force (at_average), so a dated change hits its own average.
+    """
+    dates = sim.engine.dates
+    out = pd.DataFrame({"seats": 0.0, "load_factor": np.nan, "p2p_share": np.nan, "p2p": 0.0}, index=dates)
+    if rid not in net.index:
+        return out
+    row = net.loc[rid]
+    settings, day = _day_settings(row, dates)
+    pieces = []
     for k, s in enumerate(settings):
-        if (day == k).any():
-            out[day == k] = _setting_forecast(sim, row, rid, s)[day == k]
-    if row["added"]:                                                    # an added route's first / last day
-        out[(dates < (_date(row["start"]) or dates[0])) | (dates > (_date(row["end"]) or dates[-1]))] = 0.0
-    return out
+        if not (day == k).any() or (s[0] and not s[1]):              # unused, or an added route switched off
+            continue
+        m = _setting_rows(sim, row, rid, s)
+        if m is None:
+            continue
+        m = m[m["date"].isin(dates[day == k])]
+        pieces.append(at_average(m, s[4], None if s[5] is None else 1 - s[5]))
+    if not pieces:
+        return out
+    m = pd.concat(pieces)
+    m = m.assign(pax=m["seats"] * m["lf"], p2p=m["seats"] * m["lf"] * m["share"])
+    g = m.groupby("date")[["seats", "pax", "p2p"]].sum().reindex(dates, fill_value=0.0)
+    g.loc[_outside_life(row, dates)] = 0.0
+    fly = g["seats"] > 0
+    return pd.DataFrame({"seats": g["seats"], "load_factor": (g["pax"] / g["seats"]).where(fly),
+                         "p2p_share": (g["p2p"] / g["pax"]).where(fly & (g["pax"] > 0)), "p2p": g["p2p"]})
 
 
-def _setting_forecast(sim, row, rid, setting):
+def _scheduled_p2p(sim):
+    """Every data route as scheduled, forecast in one call: {route_id: daily P2P}."""
     cache = sim._cache.setdefault("route_p2p", {})
-    if "scheduled" not in cache:                       # every data route as scheduled, in one call
+    if "scheduled" not in cache:
         p = route_p2p(sim._flight, sim.flight_grid, sim.start, set(sim._data_network.index))
         cache["scheduled"] = {r: _daily(sim, g["date"], g["p2p"]) for r, g in p.groupby("route_id")}
-    if setting == _scheduled(sim, rid):
-        return cache["scheduled"].get(rid, np.zeros(len(sim.engine.dates)))
-    if (rid, setting) not in cache:
-        cache[(rid, setting)] = _forecast(sim, row, rid, setting)
-    return cache[(rid, setting)]
+    return cache["scheduled"]
 
 
-def _forecast(sim, row, rid, setting):
+def _setting_rows(sim, row, rid, setting):
+    """The model's flight-days for a setting's schedule (load factor / transfer share are applied later)."""
+    cache = sim._cache.setdefault("route_rows", {})
+    key = (rid, setting[:4])
+    if key not in cache:
+        cache[key] = model_days(sim, rid, _edit(sim, row, rid, setting))
+    return cache[key]
+
+
+def _edit(sim, row, rid, setting):
+    """The schedule edit that turns the data's route into this setting (None: as scheduled)."""
     added, enabled, days, seats, lf, transfer = setting
-    zeros = np.zeros(len(sim.engine.dates))
-    if added and not enabled:
-        return zeros
     start, end = sim.start, sim.end
-    scheduled = None if added else _scheduled(sim, rid)[3]
     if added:
-        e = dict(kind="add_route", route=rid, country=row["country"], city=row["city"], airline=row["airline"],
-                 seats=seats, days=list(days), start=start, end=end, business_share=0.0)
-    elif not enabled:
-        e = dict(kind="remove_route", route=rid, start=start, end=end)
-    elif days is not None:
-        e = dict(kind="weekly_days", route=rid, days=list(days), start=start, end=end, seats=seats)
-    elif abs(seats - scheduled) >= 0.5:
-        e = dict(kind="scale_seats", route=rid, factor=seats / scheduled, start=start, end=end)
-    else:
-        e = None
+        return dict(kind="add_route", route=rid, country=row["country"], city=row["city"], airline=row["airline"],
+                    seats=seats, days=list(days), start=start, end=end, business_share=0.0)
+    if not enabled:
+        return dict(kind="remove_route", route=rid, start=start, end=end)
+    if days is not None:
+        return dict(kind="weekly_days", route=rid, days=list(days), start=start, end=end, seats=seats)
+    scheduled = _scheduled(sim, rid)[3]
+    if abs(seats - scheduled) >= 0.5:
+        return dict(kind="scale_seats", route=rid, factor=seats / scheduled, start=start, end=end)
+    return None
 
+
+def model_days(sim, rid, edit=None):
+    """The flight model's forecast for a route from the forecast start, after a schedule edit (e.g. an
+    add_route for a route not in the data): one row per flight-day - date, seats, load factor, P2P share."""
     rids = sim._cache.setdefault("route_ids", route_ids(sim.flight_grid))
     own = sim.flight_grid[rids == rid]
     grid = own if len(own) else sim.flight_grid[rids == rids.iloc[0]]     # a new route: any route's dates
-    grid = apply_schedule_edits(grid, [e]) if e else grid
+    grid = apply_schedule_edits(grid, [edit]) if edit else grid
     grid = grid[route_ids(grid) == rid]
     if grid.empty or grid["operational"].sum() == 0:
-        return zeros
+        return None
     model, processor, builder = sim._flight
     rows = builder.build(processor.transform(grid), processor, sim.start, sim.start, stride=1)
     if rows.empty:
-        return zeros
+        return None
     p = model.predict(rows)
-    lf_v = np.full(len(rows), lf) if lf is not None else p["lf_hat"].to_numpy()
-    share_v = np.full(len(rows), 1 - transfer) if transfer is not None else p["share_hat"].to_numpy()
-    return _daily(sim, rows["date"], rows["seats"].to_numpy() * lf_v * share_v)
+    return pd.DataFrame({"date": pd.to_datetime(rows["date"]).to_numpy(), "seats": rows["seats"].to_numpy(float),
+                         "lf": p["lf_hat"].to_numpy(), "share": p["share_hat"].to_numpy()})
+
+
+def at_average(m, load_factor=None, p2p_share=None):
+    """
+    A planner's load factor / P2P share as an AVERAGE over the flight-days given, not a constant: the model's
+    day-to-day pattern is kept and scaled so that passengers / seats (load factor) and P2P / passengers
+    (P2P share) over those days equal the value given. Days are capped at 1 (the scale is found with the cap).
+    """
+    m = m.copy()
+    if load_factor is not None:
+        m["lf"] = _scaled(m["lf"].to_numpy(), m["seats"].to_numpy(), load_factor)
+    if p2p_share is not None:
+        m["share"] = _scaled(m["share"].to_numpy(), (m["seats"] * m["lf"]).to_numpy(), p2p_share)
+    return m
+
+
+def _scaled(values, weights, target):
+    """values x k, capped at 1, with the weighted average equal to target (all 1 when target >= 1)."""
+    if target >= 0.999:
+        return np.ones_like(values)
+    if target <= 0 or weights.sum() <= 0:
+        return np.zeros_like(values) if target <= 0 else values
+    k = 1.0
+    for _ in range(50):
+        mean = np.average(np.clip(values * k, 0, 1), weights=weights)
+        if mean <= 0 or abs(mean - target) < 1e-6:
+            break
+        k *= target / mean
+    return np.clip(values * k, 0, 1)
 
 
 def _daily(sim, dates, p2p):

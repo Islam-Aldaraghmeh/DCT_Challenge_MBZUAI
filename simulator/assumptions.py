@@ -35,6 +35,7 @@ def conversion_table(hotel, bridge, draws, quantiles=RANGE):
     t["high"] = np.maximum(redo.quantile(quantiles[1]).reindex(t.index), t["central"])
     for n in t.index[t["source"] == "region median"]:
         t.loc[n, LEVELS] = fallback_rates(t, t.at[n, "region"])
+    t[LEVELS] = t[LEVELS].astype(float)
     return t
 
 
