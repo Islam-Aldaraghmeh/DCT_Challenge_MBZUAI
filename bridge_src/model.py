@@ -1,18 +1,23 @@
 """
-The bridge: a small linear model per nationality.
+The bridge: a small linear model per nationality, the first of the two measurements of the conversion
+rate (the second is bridge_src/weekday.py; bridge_src/rates.py combines them).
 
-    extra arrivals(n, d) = b_s0 * sched(c, d) + b_s1 * sched(c, d-1)
-                         + b_d0 * demand(c, d) + b_d1 * demand(c, d-1)
+    hotel-model error(n, d) = b_0 * own(c, d) + b_1 * own(c, d-1)
 
-c is the nationality's own departure country. No intercept (no flight change
--> no correction), all b >= 0 (more passengers never remove guests), at most
-one hotel arrival per extra passenger (b_s0 + b_s1 <= 1, b_d0 + b_d1 <= 1),
-and a mild ridge pull toward 0 (sparse data should not create large effects).
+where the error is the hotel model's out-of-sample arrival error (actual - forecast) and own(c, d) the
+nationality's own departure country's P2P surprise (actual - "normal": same week last year x the 28-day
+trend known at the forecast origin; bridge_src/signals.normal_p2p). No intercept (no flight change ->
+no correction), b >= 0 (more passengers never remove guests), b_0 + b_1 <= 1 (at most one hotel arrival
+per extra passenger), and a mild ridge pull toward 0 (sparse data should not create large effects).
+b_1 / (b_0 + b_1) is the share of the effect that lands the day after the flight.
 
-Both kinds of signal are fitted together, so the schedule coefficients
-measure the effect of expected passengers WITH shared demand surprises held
-fixed. Scenarios use only the schedule coefficients; reproducing history
-with actual flights uses all four.
+Caveat: the surprise is measured against a baseline much weaker than the flight model, so it contains
+predictable schedule changes and demand shocks shared with hotels (holidays); the rates can lean high
+for markets with such shocks. The weekday measurement does not share this weakness, which is why the
+two are combined and their disagreement is reported.
+
+The SCHEDULE / DEMAND columns (expected vs unexpected passengers, from a flight model) are an earlier
+variant kept for research; the stored model uses OWN.
 """
 import numpy as np
 import pandas as pd

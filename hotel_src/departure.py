@@ -234,6 +234,43 @@ def evaluate(arr, origins, end, pred_guests, groups=GROUPS):
     return res
 
 
+def evaluate_single(arr, origin, end, pred_guests, groups=GROUPS, history=28):
+    """
+    The deliverable's setting: ONE forecast from row `origin` to row `end`, pred_guests [H, S] with
+    index 0 = the origin day. Per nationality WMAPE on observed days, for nationalities with no gap in
+    the `history` days before the origin; macro = their unweighted mean, by days-ahead group and over
+    all days. Total guests = per day, the sum of forecasts vs the sum of actuals over every nationality
+    observed that day; bias % over the window; DOMESTIC WMAPE; monthly bias of the total.
+    """
+    H = end - origin + 1
+    pred = pred_guests[:H]
+    t = origin + np.arange(H)
+    true = arr.guests[t]
+    clean = arr.observed[origin - history:origin].all(axis=0)
+    ok_tot = arr.observed[t].astype(bool) & np.isfinite(pred)
+    ok_nat = ok_tot & clean[None, :]
+    err, act = np.where(ok_nat, np.abs(pred - true), 0), np.where(ok_nat, true, 0)
+    res, used = {"nationalities scored": int(clean.sum()), "days": H}, []
+    for a, b in groups:
+        if a - 1 >= H:
+            continue
+        d = slice(a - 1, min(b, H))
+        num, den = err[d].sum(0), act[d].sum(0)
+        res[f"WMAPE {a}-{b}"] = float(np.nanmean(np.where(den > 0, 100 * num / np.where(den > 0, den, 1), np.nan)))
+        used.append(f"WMAPE {a}-{b}")
+    res["average of groups"] = float(np.mean([res[k] for k in used if not k.startswith("WMAPE 152")]))
+    num, den = err.sum(0), act.sum(0)
+    per_all = np.where(den > 0, 100 * num / np.where(den > 0, den, 1), np.nan)
+    res["macro all days"] = float(np.nanmean(per_all))
+    P, T = np.where(ok_tot, pred, 0).sum(1), np.where(ok_tot, true, 0).sum(1)
+    res["total guests WMAPE"] = float(100 * np.abs(P - T).sum() / T.sum())
+    res["bias %"] = float(100 * (P.sum() - T.sum()) / T.sum())
+    res["DOMESTIC WMAPE"] = float(per_all[arr.series.index("DOMESTIC")])
+    months = pd.Series(arr.dates[t]).dt.to_period("M")
+    mon = pd.DataFrame({"P": P, "T": T}).groupby(months.to_numpy()).sum()
+    return res, 100 * (mon["P"] / mon["T"] - 1)
+
+
 def per_nationality(arr, origins, end, pred_guests):
     origins = np.asarray(origins)
     H = pred_guests.shape[1]
@@ -278,13 +315,16 @@ def load_test_file(path, series_name="DOMESTIC"):
     if "Nationality" not in raw:
         raw["Nationality"] = series_name
     out = pd.DataFrame({"series": raw["Nationality"], "date": pd.to_datetime(raw["Date"]),
-                        "arrivals": raw["New Arrivals"].fillna(0), "same_day": raw["Same-Day Guests"].fillna(0)})
-    out = out.groupby(["series", "date"], as_index=False).sum()
+                        "arrivals": raw["New Arrivals"], "same_day": raw["Same-Day Guests"].fillna(0)})
+    out = out.groupby(["series", "date"], as_index=False).sum(min_count=1)
     dates = pd.date_range(out["date"].min(), out["date"].max(), freq="D")
     full = pd.MultiIndex.from_product([sorted(out["series"].unique()), dates], names=["series", "date"]).to_frame(index=False)
-    full = full.merge(out, on=["series", "date"], how="left").fillna({"arrivals": 0, "same_day": 0})
+    full = full.merge(out, on=["series", "date"], how="left")
+    # a nationality-day absent from the file was not published (fewer than 10 arrivals): it enters the
+    # rollout as 0 arrivals but is flagged, so scoring can leave it out (as the train grid does)
+    full["observed"] = full["arrivals"].notna().astype(np.int8)
+    full = full.fillna({"arrivals": 0, "same_day": 0})
     full["guests"] = np.nan
-    full["observed"] = np.int8(1)
     return full
 
 

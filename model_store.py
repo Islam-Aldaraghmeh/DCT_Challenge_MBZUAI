@@ -291,7 +291,7 @@ def _bridge_table():
     from bridge_src.signals import country_daily_p2p, nationality_country_map, normal_p2p
     from hotel_src.model import HotelGBM
     from hotel_src.rows import HotelRowBuilder
-    from simulator.engine import own_surprise
+    from Archive.simulator.engine import own_surprise
     hotel, grid = load("data/hotel_train"), load("data/flight_grid")
     intl = hotel[hotel["series"] != "DOMESTIC"]
     end = intl["date"].max()
@@ -325,14 +325,41 @@ def _bridge_draws():
     return load("bridge/model").bootstrap(load("bridge/table"), n_boot=BRIDGE_DRAWS)
 
 
+@artifact("bridge/weekday", "weekday barcode: own-nationality check-ins per passenger from within-week timing, with "
+          "bootstrap errors (independent of the bridge; hotel data to 31 Jul 2025)",
+          depends_on=["data/flight_grid", "data/hotel_train"])
+def _bridge_weekday():
+    from bridge_src.weekday import weekday_rates
+    return weekday_rates(load("data/flight_grid"), load("data/hotel_train"))
+
+
+@artifact("bridge/season", "seasonal multipliers of the conversion rate (weekday barcode by season, regions where it varies)",
+          depends_on=["data/flight_grid", "data/hotel_train"])
+def _bridge_season():
+    from bridge_src.weekday import seasonal_multipliers
+    return seasonal_multipliers(load("data/flight_grid"), load("data/hotel_train"))
+
+
+@artifact("bridge/rates", "conversion rates per nationality: bridge and weekday measurements combined by precision, "
+          "80% range; plus the other-nationality assumption",
+          depends_on=["bridge/model", "bridge/draws", "bridge/weekday", "data/hotel_train"])
+def _bridge_rates():
+    from bridge_src.rates import combine, rate_table
+    hotel = load("data/hotel_train")
+    combined = combine(load("bridge/model"), load("bridge/draws"), load("bridge/weekday"))
+    return rate_table(combined, sorted(hotel.loc[hotel["series"] != "DOMESTIC", "series"].unique()))
+
+
 # =====================================================================
 # Simulator inputs
 # =====================================================================
 
-@artifact("simulator/baseline_arrivals", "hotel arrivals and same-day guests forecast for the simulation period (no flights)",
+@artifact("simulator/baseline_arrivals", "hotel arrivals and same-day guests forecast for the simulation period (no flights): "
+          "HotelGBM per nationality, totals reconciled with the seasonal naive",
           depends_on=["hotel/full_international", "hotel/full_domestic", "data/hotel_train"])
 def _baseline_arrivals():
     from hotel_src.evaluate import forecast
+    from hotel_src.reconcile import reconcile
     hotel = load("data/hotel_train")
     start = hotel["date"].max() + pd.Timedelta(days=1)
     out = []
@@ -340,7 +367,7 @@ def _baseline_arrivals():
         m = load(f"hotel/full_{segment}")
         out.append(forecast(m["model"], m["builder"], grid, start, SIMULATOR_HORIZON))
     f = pd.concat(out, ignore_index=True).rename(columns={"arrivals_hat": "arrivals", "same_day_hat": "same_day"})
-    return f[["series", "date", "arrivals", "same_day"]]
+    return reconcile(f[["series", "date", "arrivals", "same_day"]], hotel, start)
 
 
 # =====================================================================
@@ -353,7 +380,8 @@ def _hotel_backtest():
     import numpy as np
     from hotel_src.departure import EnsembleDepartureModel, HotelArrays
     from hotel_src.evaluate import forecast
-    from simulator.engine import HotelEngine
+    from hotel_src.reconcile import reconcile
+    from Archive.simulator.engine import HotelEngine
     hotel = load("data/hotel_train")
     end = hotel["date"].max()
     refits = [pd.Timestamp(r) for r in HOTEL_BACKTEST_REFITS]
@@ -367,6 +395,7 @@ def _hotel_backtest():
             f = pd.concat([forecast(full[seg]["model"], full[seg]["builder"], _segment(hotel, seg), origin, SIMULATOR_HORIZON)
                            for seg in full], ignore_index=True)
             f = f[f["date"] <= end].rename(columns={"arrivals_hat": "arrivals", "same_day_hat": "same_day"})
+            f = reconcile(f, hotel, origin)                       # totals reconciled with the seasonal naive, as in the simulator
             past, actual = hotel[hotel["date"] < origin], hotel[(hotel["date"] >= origin) & (hotel["date"] <= f["date"].max())]
             nothing_known = HotelEngine(departure, past, f[["series", "date", "arrivals", "same_day"]])
             arrivals_known = HotelEngine(departure, past, actual[["series", "date", "arrivals", "same_day"]])
@@ -380,7 +409,7 @@ def _hotel_backtest():
     return t.merge(hotel[["series", "date", "arrivals", "guests", "observed"]], on=["series", "date"], how="left")
 
 
-@artifact("backtest/flight", "flight model trained to 31 Dec 2024, a forecast every Monday Jan - Sep 2025, vs what flew",
+@artifact("backtest/flight", "flight model trained to 31 Dec 2024, a forecast every week Jan - Sep 2025, vs what flew",
           depends_on=["data/flight_grid"])
 def _flight_backtest():
     from flight_src.reporting import fit_flight_model, forecast_rows, keep_routes, select_routes

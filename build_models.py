@@ -42,8 +42,9 @@ HOTEL_WINDOWS = {                                      # departure model: (train
         ("2024-07-31", "2024-08-01", "2025-03-31", "every day"),
 }
 TEAM_REFERENCE = {"team: CatBoost + LSTM average": 11.61, "team: CatBoost": 12.35, "team: LSTM": 12.26}   # team protocol
-EVALS = ["eval/flight_validation", "eval/flight_test", "eval/hotel_departure", "eval/hotel_full", "eval/bridge_test",
-         "eval/bridge_folds", "eval/route_events", "eval/guest_engine", "eval/uncertainty"]
+HOTEL_SINGLE_ORIGINS = ["2024-02-01", "2024-05-01", "2024-08-01", "2024-11-01", "2025-02-01", "2025-05-01"]
+EVALS = ["eval/flight_validation", "eval/flight_test", "eval/hotel_departure", "eval/hotel_single_origin", "eval/hotel_full",
+         "eval/bridge_test", "eval/bridge_folds", "eval/route_events", "eval/guest_engine", "eval/uncertainty"]
 
 _simulator = None
 
@@ -51,7 +52,7 @@ _simulator = None
 def simulator():
     global _simulator
     if _simulator is None:
-        from simulator import Simulator
+        from Archive.simulator import Simulator
         _simulator = Simulator.load(verbose=False)
     return _simulator
 
@@ -64,7 +65,7 @@ def wape(pred, true):
 # Evaluations (cached like models: Models/eval/*.joblib)
 # =====================================================================
 
-@artifact("eval/flight_validation", "backtest/flight scored: a forecast every Monday Jan - Sep 2025",
+@artifact("eval/flight_validation", "backtest/flight scored: a forecast every week Jan - Sep 2025",
           depends_on=["backtest/flight"])
 def _flight_validation():
     from flight_src.reporting import accuracy_by_level, horizon_curve, weekly_error_band
@@ -113,10 +114,32 @@ def _hotel_departure():
     return {"table": pd.DataFrame(rows).T}
 
 
-@artifact("eval/hotel_full", "hotel forecast with nothing known vs the actual arrivals in the test files (Aug 2025 - Feb 2026)",
-          depends_on=["hotel/full_international", "hotel/full_domestic", "data/hotel_train", "data/hotel_test"])
+@artifact("eval/hotel_single_origin", "departure-rate model the way the deliverable works: ONE 212-day forecast from each of 6 "
+          "origins (model refitted before each) vs the team's benchmark", depends_on=["data/hotel_train"])
+def _hotel_single_origin():
+    from hotel_src.departure import EnsembleDepartureModel, HotelArrays, benchmark_rates, evaluate_single
+    arr = HotelArrays(load("data/hotel_train"))
+    rows, monthly = {}, {}
+    for origin in HOTEL_SINGLE_ORIGINS:
+        o = arr.row(pd.Timestamp(origin))
+        e = min(o + SIMULATOR_HORIZON - 2, len(arr.dates) - 1)            # 212 days, like the test window
+        train_end = pd.Timestamp(origin) - pd.Timedelta(days=1)
+        for name, m in (("departure-rate model", EnsembleDepartureModel(DEPARTURE_SEEDS).fit(arr, train_end)),
+                        ("benchmark (month x weekday rate)", benchmark_rates(arr, train_end))):
+            res, bias = evaluate_single(arr, o, e, m.rollout(arr, [o], e)["guests"][0])
+            rows[(origin, name)], monthly[(origin, name)] = res, bias
+        print(f"           forecast from {origin}: done", flush=True)
+    table = pd.DataFrame(rows).T.rename_axis(["forecast from", "model"])
+    return {"table": table, "mean": table.groupby(level="model").mean(), "monthly bias": pd.DataFrame(monthly)}
+
+
+@artifact("eval/hotel_full", "hotel arrivals with nothing known, test window (Aug 2025 - Feb 2026): HotelGBM alone, the seasonal "
+          "naive, and the reconciled forecast the simulator uses, vs the arrivals published in the test files",
+          depends_on=["hotel/full_international", "hotel/full_domestic", "hotel/departure", "data/hotel_train", "data/hotel_test"])
 def _hotel_full():
     from hotel_src.evaluate import forecast
+    from hotel_src.reconcile import reconcile, seasonal_naive
+    from Archive.simulator.engine import HotelEngine
     hotel, test = load("data/hotel_train"), load("data/hotel_test")
     start = hotel["date"].max() + pd.Timedelta(days=1)
     parts = []
@@ -126,26 +149,46 @@ def _hotel_full():
         parts.append(forecast(m["model"], m["builder"], grid, start, SIMULATOR_HORIZON))
     f = pd.concat(parts, ignore_index=True)
     f = f[f["date"] <= test["date"].max()]
-    chk = f.merge(test[["series", "date", "arrivals"]], on=["series", "date"], suffixes=("_hat", ""))
+    rec = reconcile(f, hotel, start, column="arrivals_hat")
+    naive = seasonal_naive(hotel, start, sorted(f["date"].unique())).stack().rename("seasonal naive").reset_index()
+    naive.columns = ["date", "series", "seasonal naive"]
+    forecasts = ["HotelGBM", "seasonal naive", "reconciled (simulator)"]
+    chk = (f[["series", "date", "arrivals_hat"]].rename(columns={"arrivals_hat": "HotelGBM"})
+           .merge(rec[["series", "date", "arrivals_hat"]].rename(columns={"arrivals_hat": "reconciled (simulator)"}), on=["series", "date"])
+           .merge(naive, on=["series", "date"])
+           .merge(test.loc[test["observed"] == 1, ["series", "date", "arrivals"]], on=["series", "date"]))   # published cells only
+    week = chk["date"].dt.to_period("W-SUN")
+    full_weeks = week.map(chk.groupby(week)["date"].nunique()) == 7
     rows = {}
     for segment, sel in (("international", chk["series"] != "DOMESTIC"), ("domestic", chk["series"] == "DOMESTIC"),
                          ("all guests", chk["series"].notna())):
-        c = chk[sel]
-        total = lambda rule: c.groupby(c["date"].dt.to_period(rule) if rule else c["date"])[["arrivals_hat", "arrivals"]].sum()
-        rows[segment] = {"nationality x day": wape(c["arrivals_hat"], c["arrivals"]),
-                         **{f"total x {k}": wape(*total(r).T.values) for k, r in (("day", None), ("week", "W-SUN"), ("month", "M"))},
-                         "bias %": 100 * (c["arrivals_hat"].sum() / c["arrivals"].sum() - 1)}
-    monthly = chk.groupby(chk["date"].dt.to_period("M").dt.start_time)[["arrivals", "arrivals_hat"]].sum().set_axis(["actual", "forecast"], axis=1)
-    monthly["forecast vs actual %"] = 100 * (monthly["forecast"] / monthly["actual"] - 1)
-    predictions = f.rename(columns={"series": "nationality", "arrivals_hat": "arrivals", "same_day_hat": "same_day_guests",
-                                    "rate_hat": "departure_rate", "departures_hat": "departures", "guests_hat": "guests"})
-    return {"arrivals": pd.DataFrame(rows).T, "monthly": monthly, "predictions": predictions}
+        for name in forecasts:
+            c = chk[sel]
+            total = lambda rule, keep: c[keep].groupby(c.loc[keep, "date"].dt.to_period(rule) if rule else c.loc[keep, "date"])[[name, "arrivals"]].sum()
+            rows[(segment, name)] = {
+                "nationality x day": wape(c[name], c["arrivals"]),
+                "total x day": wape(*total(None, c.index == c.index).T.values),
+                "total x week": wape(*total("W-SUN", full_weeks[sel].to_numpy()).T.values),
+                "total x month": wape(*total("M", c.index == c.index).T.values),
+                "bias %": 100 * (c[name].sum() / c["arrivals"].sum() - 1)}
+    table = pd.DataFrame(rows).T.rename_axis(["segment", "forecast"])
+    monthly = chk.groupby(chk["date"].dt.to_period("M").dt.start_time)[["arrivals"] + forecasts].sum().rename(columns={"arrivals": "actual"})
+    monthly["reconciled vs actual %"] = 100 * (monthly["reconciled (simulator)"] / monthly["actual"] - 1)
+    # the predictions file: reconciled arrivals; guests from the departure model on them (the simulator's baseline guests)
+    future = rec.rename(columns={"arrivals_hat": "arrivals", "same_day_hat": "same_day"})[["series", "date", "arrivals", "same_day"]]
+    engine = HotelEngine(load("hotel/departure"), hotel, future)
+    D, S = len(engine.dates), len(engine.series)
+    predictions = pd.DataFrame({"nationality": np.tile(engine.series, D), "date": np.repeat(engine.dates, S),
+                                "arrivals": engine.arrivals.ravel(), "same_day_guests": engine.same_day.ravel(),
+                                "departure_rate": engine.rate.ravel(), "departures": engine.departures.ravel(),
+                                "guests": engine.guests.ravel()})
+    return {"arrivals": table, "monthly": monthly, "predictions": predictions}
 
 
 @artifact("eval/bridge_test", "hotel forecast alone vs + bridge with forecast P2P vs + bridge with actual P2P, test period",
           depends_on=["bridge/model", "flight/p2p_simulator", "simulator/baseline_arrivals", "hotel/departure", "data/hotel_test"])
 def _bridge_test():
-    from simulator.evaluation import bridge_scores, bridge_test_set, p2p_scores
+    from Archive.simulator.evaluation import bridge_scores, bridge_test_set, p2p_scores
     test = bridge_test_set(simulator())
     return {"scores": bridge_scores(test), "p2p": p2p_scores(test)}
 
@@ -177,22 +220,19 @@ def _bridge_folds():
     return {"table": table, "network rate per 100": 100 * single(d).sum()}
 
 
-@artifact("eval/route_events", "real route launches / exits: measured hotel response vs the simulator's conversion rates",
-          depends_on=["data/flight_grid", "data/hotel_train", "bridge/model", "bridge/draws"])
+@artifact("eval/route_events", "real route launches / exits at country level: the own-nationality hotel response vs the rate table, "
+          "with the +-26-week placebo", depends_on=["data/flight_grid", "data/hotel_train", "data/hotel_test", "bridge/rates"])
 def _route_events():
-    from bridge_src.aggregate import region_of
-    from bridge_src.events import measured_rate, route_events
-    from simulator import assumptions as A
-    hotel, grid = load("data/hotel_train"), load("data/flight_grid")
-    intl = hotel[hotel["series"] != "DOMESTIC"]
-    events = route_events(grid, intl)
-    measured, lo, hi = measured_rate(events)
-    conv, season = A.conversion_table(hotel, load("bridge/model"), load("bridge/draws")), A.seasonal_table(hotel, grid)
-    factor = np.array([season.at[d.month, r] if r in season.columns else 1.0 for d, r in zip(events["date"], events["country"].map(region_of))])
-    w = events["p2p_change"].abs()
-    implied = {l: float(np.average(conv.loc[events["nationality"], l].to_numpy() * factor, weights=w)) for l in ("low", "central", "high")}
-    return {"events": len(events), "launches": int((events["kind"] == "launch").sum()), "exits": int((events["kind"] == "exit").sum()),
-            "countries": events["country"].nunique(), "measured": (measured, lo, hi), "simulator": implied}
+    from bridge_src.events import country_events, frames, implied_rate, pooled_rate, shifted
+    hotel = pd.concat([load("data/hotel_train"), load("data/hotel_test")], ignore_index=True)
+    fr = frames(load("data/flight_grid"), hotel[hotel["observed"] == 1])
+    ev, rates = country_events(fr), load("bridge/rates")
+    return {"events": len(ev), "launches": int((ev["kind"] == "launch").sum()), "exits": int((ev["kind"] == "exit").sum()),
+            "countries": ev["country"].nunique(), "measured": pooled_rate(ev),
+            "rate table (same weights)": {l: implied_rate(ev, rates[l]) for l in ("low", "central", "high")},
+            "bridge (same weights)": implied_rate(ev, rates["bridge"]), "weekday (same weights)": implied_rate(ev, rates["weekday"]),
+            "by kind": {k: pooled_rate(ev[ev["kind"] == k]) for k in ("exit", "launch") if (ev["kind"] == k).sum() >= 5},
+            "placebo": {k: pooled_rate(v)[0] for k, v in shifted(fr, ev).items() if len(v) >= 5}, "table": ev}
 
 
 @artifact("eval/guest_engine", "simulator guests: fixed departure rates vs re-running the departure model, 4 test changes",
@@ -213,7 +253,7 @@ def _guest_engine():
 
 def _coverage(forecast, actual, freq, table, start):
     """Share of full test periods whose actual landed inside the 80% band, and the band's average width."""
-    from simulator import uncertainty as U
+    from Archive.simulator import uncertainty as U
     dates = forecast.index
     period = U.period_start(dates, freq)
     f, a = forecast.groupby(period).sum(), actual.reindex(dates).groupby(period).sum()
@@ -298,34 +338,41 @@ def build_report():
     test = load("data/hotel_test")
     fv, ft, hd, hf = (load(n) for n in ("eval/flight_validation", "eval/flight_test", "eval/hotel_departure", "eval/hotel_full"))
     bt, bf, re_, ge = (load(n) for n in ("eval/bridge_test", "eval/bridge_folds", "eval/route_events", "eval/guest_engine"))
-    un = load("eval/uncertainty")["table"]
-    from simulator import assumptions as A
-    conv = A.conversion_table(hotel, load("bridge/model"), load("bridge/draws"))
+    hs, un = load("eval/hotel_single_origin"), load("eval/uncertainty")["table"]
+    from Archive.simulator import assumptions as A
+    conv, season = A.conversion_table(load("bridge/rates")), load("bridge/season")
 
     team = hd["table"].xs("team protocol (Dec 2024 - Apr 2025, a forecast every day)")
-    rehearsal = hd["table"].xs("dress rehearsal (Aug 2024 - Mar 2025, the test's season and length, a forecast every day)")
+    single, single_b = hs["mean"].loc["departure-rate model"], hs["mean"].loc["benchmark (month x weekday rate)"]
     fa, fva = ft["accuracy"], fv["accuracy"]
     measured, lo, hi = re_["measured"]
+    rt = re_["rate table (same weights)"]
     s = bt["scores"]
+    hfa = hf["arrivals"]
     headlines = {
         "Flight P2P (flight/p2p_test)": f"all-routes weekly total {fa.at['all routes x week', 'model']:.1f}% "
-                                        f"(same as last year {fa.at['all routes x week', 'same as last year']:.1f}%), monthly "
+                                        f"(same as last year {fa.at['all routes x week', 'same as last year']:.1f}%, recent + last year blend "
+                                        f"{fa.at['all routes x week', 'recent + last year blend']:.1f}%), monthly "
                                         f"{fa.at['all routes x month', 'model']:.1f}%, route x day {fa.at['route x day', 'model']:.1f}%, "
                                         f"bias {fa.at['route x day', 'model bias %']:+.1f}% - one forecast from 1 Oct 2025",
-        "Hotel guests from known arrivals (hotel/departure)": f"{team.at['departure-rate model', 'average of groups']:.1f}% per nationality "
-                                        f"(benchmark {team.at['benchmark (month x weekday rate)', 'average of groups']:.1f}%, team's best "
-                                        f"{TEAM_REFERENCE['team: CatBoost + LSTM average']:.2f}%); Aug 2024 - Mar 2025: total guests "
-                                        f"{rehearsal.at['departure-rate model', 'total guests WMAPE']:.1f}%, bias "
-                                        f"{rehearsal.at['departure-rate model', 'bias %']:+.1f}%",
-        "Hotel forecast with nothing known (hotel/full_*)": f"all guests' arrivals: monthly total {hf['arrivals'].at['all guests', 'total x month']:.1f}%, "
-                                        f"daily total {hf['arrivals'].at['all guests', 'total x day']:.1f}%; international monthly "
-                                        f"{hf['arrivals'].at['international', 'total x month']:.1f}% - test period",
-        "Flight -> hotel bridge (bridge/model)": f"international monthly total {s.at['total per month', 'hotel only']:.1f}% -> "
+        "Hotel guests from known arrivals (hotel/departure)": f"one 212-day forecast from each of {len(HOTEL_SINGLE_ORIGINS)} origins "
+                                        f"(the deliverable's setting): {single['average of groups']:.1f}% per nationality (benchmark "
+                                        f"{single_b['average of groups']:.1f}%), total guests {single['total guests WMAPE']:.1f}%, bias "
+                                        f"{single['bias %']:+.1f}%; team protocol {team.at['departure-rate model', 'average of groups']:.1f}% "
+                                        f"(team's best {TEAM_REFERENCE['team: CatBoost + LSTM average']:.2f}%)",
+        "Hotel forecast with nothing known (hotel/full_* + seasonal naive)": f"all guests' arrivals, test period: monthly total "
+                                        f"{hfa.at[('all guests', 'reconciled (simulator)'), 'total x month']:.1f}% (HotelGBM alone "
+                                        f"{hfa.at[('all guests', 'HotelGBM'), 'total x month']:.1f}%, seasonal naive alone "
+                                        f"{hfa.at[('all guests', 'seasonal naive'), 'total x month']:.1f}%), daily total "
+                                        f"{hfa.at[('all guests', 'reconciled (simulator)'), 'total x day']:.1f}%; international monthly "
+                                        f"{hfa.at[('international', 'reconciled (simulator)'), 'total x month']:.1f}%",
+        "Flight -> hotel bridge (bridge/rates)": f"international monthly total {s.at['total per month', 'hotel only']:.1f}% -> "
                                         f"{s.at['total per month', '+ bridge (actual P2P)']:.1f}% with actual flights, "
                                         f"{s.at['total per month', '+ bridge (forecast P2P)']:.1f}% with forecast flights - test period",
-        "Route changes (simulator rates)": f"measured on {re_['events']} real launches / exits: {measured:+.1f} per 100 passengers "
-                                        f"(90%: {lo:+.1f} to {hi:+.1f}); simulator {re_['simulator']['central']:.1f} "
-                                        f"({re_['simulator']['low']:.1f} - {re_['simulator']['high']:.1f})",
+        "Route changes (third check of the rates)": f"{re_['events']} real launches / exits at country level: {measured:.1f} hotel arrivals "
+                                        f"per 100 passengers (90%: {lo:.1f} to {hi:.1f}); the rate table with the same weights "
+                                        f"{rt['central']:.1f} ({rt['low']:.1f} - {rt['high']:.1f}); dates moved +-26 weeks: "
+                                        + " / ".join(f"{v:.1f}" for v in re_["placebo"].values()),
         "80% uncertainty bands": f"on the test period the actual landed inside the band in "
                                  f"{un.loc[[i for i in un.index if i[0].startswith('hotel')], 'inside band %'].mean():.0f}% of hotel-arrival "
                                  f"periods and {un.loc[[i for i in un.index if i[0].startswith('flight')], 'inside band %'].mean():.0f}% "
@@ -368,7 +415,7 @@ def build_report():
         f"route's last 28 days. Regular routes only ({ft['routes']} routes). Trained to {FLIGHT_TEST_TRAIN_END:%d %b %Y}; horizon "
         f"{FLIGHT_TEST_HORIZON} days. The simulator uses `flight/p2p_simulator`: the same model on all routes, trained to the hotel data's end.",
         "",
-        f"### Validation: trained to {FLIGHT_VAL_TRAIN_END:%d %b %Y}, a forecast every Monday to {FLIGHT_VAL_END:%d %b %Y} "
+        f"### Validation: trained to {FLIGHT_VAL_TRAIN_END:%d %b %Y}, a forecast every week (Wednesdays) to {FLIGHT_VAL_END:%d %b %Y} "
         f"({fv['origins']} forecasts, {fv['routes']} routes)", "",
         md_table(fva.rename_axis("level")), "",
         f"By days ahead (same target dates {fv['days ahead span'][0]} - {fv['days ahead span'][1]}):", "",
@@ -392,18 +439,31 @@ def build_report():
         md_table(hd["table"].rename_axis(["window", "model"]), 2), "",
         "Team's results on the team protocol (average of groups): " + ", ".join(f"{k} {v:.2f}%" for k, v in TEAM_REFERENCE.items()) + ".",
         "",
+        f"### The deliverable's setting: one {SIMULATOR_HORIZON - 1}-day forecast per origin",
+        "The test submission is a single forecast from 1 Aug 2025 rolled for 212 days. The same thing from "
+        f"{len(HOTEL_SINGLE_ORIGINS)} past origins ({HOTEL_SINGLE_ORIGINS[0]} .. {HOTEL_SINGLE_ORIGINS[-1]}, the model refitted on the data "
+        "before each; windows cut at the data's end), scored on published cells. Mean over the origins:", "",
+        md_table(hs["mean"].rename_axis("model"), 2), "",
+        "Per origin (departure-rate model):", "",
+        md_table(hs["table"].xs("departure-rate model", level="model")[["average of groups", "macro all days", "total guests WMAPE", "bias %",
+                                                                       "DOMESTIC WMAPE"]].rename_axis("forecast from"), 2), "",
         "The test period has no actual guests, so the submission itself cannot be scored here.", "",
 
-        "## 3. Hotel forecast with nothing known - `hotel/full_international`, `hotel/full_domestic`",
+        "## 3. Hotel forecast with nothing known - `hotel/full_international`, `hotel/full_domestic` + the seasonal naive",
         f"Arrivals, same-day guests and departure rate for every future day directly ({SIMULATOR_HORIZON} days), anchored on the same weekday "
-        "recently and last year. The simulator's baseline (`simulator/baseline_arrivals`). Scored on arrivals in the test files (one "
-        "forecast from 1 Aug 2025).", "",
-        md_table(hf["arrivals"].rename_axis("arrivals")), "",
+        "recently and last year (HotelGBM). Its totals drift, so the simulator's baseline (`simulator/baseline_arrivals`) keeps its "
+        "nationality mix but reconciles each segment's daily total with the seasonal naive (the same weekday last year x each series' "
+        "recent year-on-year trend): the total becomes the average of the two (`hotel_src/reconcile.py`). Scored on the arrivals "
+        "published in the test files (one forecast from 1 Aug 2025; weeks = complete Monday-Sunday weeks).", "",
+        md_table(hfa.rename_axis(["segment", "forecast"])), "",
         md_table(hf["monthly"].rename_axis("month (all guests)"), 0), "",
 
-        "## 4. Flight -> hotel bridge - `bridge/model`",
-        "Per nationality: extra hotel arrivals per extra own-country P2P passenger above normal (same day + day before), fitted on the "
-        f"hotel model's out-of-sample errors at {len(BRIDGE_REFITS)} refits ({BRIDGE_REFITS[0]} - {BRIDGE_REFITS[-1]}).", "",
+        "## 4. Flight -> hotel link - `bridge/rates`",
+        "Per nationality: extra own-nationality hotel arrivals per extra own-country P2P passenger, from two independent "
+        "measurements combined (table below), checked a third way on real route launches and exits. *bridge* (`bridge/model`): the "
+        f"hotel model's out-of-sample arrival errors vs the country's P2P surprise (same day + day before) at {len(BRIDGE_REFITS)} refits "
+        f"({BRIDGE_REFITS[0]} - {BRIDGE_REFITS[-1]}). *weekday* (`bridge/weekday`): the nationality's within-week check-in shape vs the "
+        "weekdays its flights land, which demand cannot fake.", "",
         "### Real test period (Aug 2025 - Feb 2026), international arrivals",
         "*forecast P2P*: the flight model's passengers, known in advance; *actual P2P*: the passengers that flew (the ceiling).", "",
         md_table(s.rename_axis("level"), 2), "",
@@ -411,21 +471,34 @@ def build_report():
         md_table(bt["p2p"].rename_axis("level"), 2), "",
         "### Held-out folds: does a correction predict the total daily hotel error? (mean absolute error, arrivals/day)", "",
         md_table(bf["table"].rename_axis("fold")), "",
-        "### Conversion rates (hotel arrivals per 100 extra own-country passengers)",
-        "central = bridge estimate; low / high = 10th / 90th percentile of "
-        f"{store.BRIDGE_DRAWS} re-estimates on resampled weeks; *region median* = no own routes in the history.", "",
-        md_table(conv.sort_values("central", ascending=False)[["region", "source", "low", "central", "high"]].rename_axis("nationality")), "",
-        "### Real route launches / exits",
-        f"{re_['events']} events ({re_['launches']} launches, {re_['exits']} exits, {re_['countries']} countries): change in the "
-        "nationality's hotel arrivals, 8 weeks after vs before, last year's seasonality removed.", "",
-        md_table(pd.DataFrame({"hotel arrivals per 100 route passengers": {
+        "### Conversion rates (own-nationality hotel arrivals per 100 extra own-country passengers)",
+        "Two independent measurements combined by precision (`bridge/rates`): *bridge* = the hotel model's out-of-sample "
+        f"error vs the country's P2P surprise ({store.BRIDGE_DRAWS} re-estimates on resampled weeks for its error); *weekday* = "
+        "the nationality's within-week check-in shape vs the weekdays its flights land (week-block bootstrap for its error). "
+        "low / high = an 80% range, widened where the two disagree (*methods agree* = False); *region median* = no own routes.", "",
+        md_table(conv.sort_values("central", ascending=False)[["region", "source", "bridge", "weekday", "low", "central", "high",
+                                                                "methods agree"]].rename_axis("nationality")), "",
+        "### Seasonal multipliers of the rate (`bridge/season`)",
+        "The weekday barcode by season, pooled over the regions where the rate measurably varies (Western Europe, Russia & CIS, "
+        "Eastern Europe & Turkey, the Americas, Middle East & Africa); the Gulf, East Asia & Pacific and South Asia show no "
+        "measurable variation and get 1. Normalised to a day-weighted mean of 1 over the year; 90% week-block bootstrap range.", "",
+        md_table(season.rename_axis("season"), 2), "",
+        "### Third check: real route launches / exits",
+        f"{re_['events']} events ({re_['launches']} launches, {re_['exits']} exits, {re_['countries']} countries), merged by country within "
+        "14 days: the own nationality's hotel arrivals 8 weeks after vs before (last year's seasonality removed) against the COUNTRY's net "
+        "P2P change, each event weighted by the noise of its hotel series at ordinary dates. The rate table's prediction is pooled with the "
+        "same weights. Placebo: every event date moved by +-26 weeks (flights and hotels move together at ordinary dates, so this is the "
+        "co-movement floor, not zero).", "",
+        md_table(pd.DataFrame({"hotel arrivals per 100 passengers": {
             "measured": measured, "measured, 5th percentile": lo, "measured, 95th percentile": hi,
-            "simulator, low": re_["simulator"]["low"], "simulator, central": re_["simulator"]["central"],
-            "simulator, high": re_["simulator"]["high"]}}).rename_axis("")), "",
+            **{f"measured, {k}s only": v[0] for k, v in re_["by kind"].items()},
+            "rate table, low": rt["low"], "rate table, central": rt["central"], "rate table, high": rt["high"],
+            "bridge alone": re_["bridge (same weights)"], "weekday alone": re_["weekday (same weights)"],
+            **{f"placebo, dates moved {k}": v for k, v in re_["placebo"].items()}}}).rename_axis("")), "",
 
         "## 5. Uncertainty bands",
         "Every forecast the simulator shows carries an 80% band, from back-tests: the same forecast made at past dates "
-        "(hotels: from each month start Jan 2024 - Jan 2025, `backtest/hotel`; flights: every Monday Jan - Sep 2025, "
+        "(hotels: from each month start Jan 2024 - Jan 2025, `backtest/hotel`; flights: every week Jan - Sep 2025, "
         "`backtest/flight`) and compared with what happened. Band = forecast +/- X%, X = the miss |actual / forecast - 1| "
         "that 80% of past forecasts stayed within, for the same selection, period length and distance ahead "
         "(0-30, 31-91, 92+ days): *in 80% of past forecasts the miss was within +/- X%.* Checked on the real test "
@@ -452,9 +525,10 @@ def build_report():
             "flight": {"validation": records(fva), "validation by days ahead": records(fv["by days ahead"]),
                        "validation weekly band": fv["weekly band"], "test": records(fa), "test monthly": records(ft["monthly"]),
                        "test weekly band coverage": ft["weekly band coverage"]},
-            "hotel_departure": records(hd["table"]), "hotel_full": records(hf["arrivals"]),
+            "hotel_departure": records(hd["table"]), "hotel_single_origin": records(hs["table"]), "hotel_full": records(hfa),
             "bridge": {"test": records(s), "p2p": records(bt["p2p"]), "folds": records(bf["table"]),
-                       "conversion": records(conv), "route_events": {k: v for k, v in re_.items()}},
+                       "conversion": records(conv), "season": records(season),
+                       "route_events": {k: v for k, v in re_.items() if k != "table"}},
             "guest_engine": records(ge["table"]), "uncertainty": records(un)}
     REPORT_JSON.write_text(json.dumps(data, indent=2, default=str))
     return headlines

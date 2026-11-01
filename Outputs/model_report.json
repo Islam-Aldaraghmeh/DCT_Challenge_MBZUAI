@@ -1,12 +1,12 @@
 {
-  "generated": "2026-10-13T19:20:35",
+  "generated": "2026-11-01T19:22:52",
   "headlines": {
-    "Flight P2P (flight/p2p_test)": "all-routes weekly total 3.6% (same as last year 5.2%), monthly 3.5%, route x day 17.4%, bias -3.5% - one forecast from 1 Oct 2025",
-    "Hotel guests from known arrivals (hotel/departure)": "10.9% per nationality (benchmark 14.1%, team's best 11.61%); Aug 2024 - Mar 2025: total guests 3.1%, bias +0.7%",
-    "Hotel forecast with nothing known (hotel/full_*)": "all guests' arrivals: monthly total 4.8%, daily total 9.1%; international monthly 10.0% - test period",
-    "Flight -> hotel bridge (bridge/model)": "international monthly total 9.9% -> 8.5% with actual flights, 9.5% with forecast flights - test period",
-    "Route changes (simulator rates)": "measured on 45 real launches / exits: -3.2 per 100 passengers (90%: -25.5 to +12.8); simulator 9.4 (6.1 - 12.8)",
-    "80% uncertainty bands": "on the test period the actual landed inside the band in 79% of hotel-arrival periods and 73% of flight periods (weeks and months; 80% expected)",
+    "Flight P2P (flight/p2p_test)": "all-routes weekly total 3.6% (same as last year 5.2%, recent + last year blend 4.4%), monthly 3.5%, route x day 17.4%, bias -3.5% - one forecast from 1 Oct 2025",
+    "Hotel guests from known arrivals (hotel/departure)": "one 212-day forecast from each of 6 origins (the deliverable's setting): 11.4% per nationality (benchmark 14.8%), total guests 3.0%, bias +0.3%; team protocol 10.9% (team's best 11.61%)",
+    "Hotel forecast with nothing known (hotel/full_* + seasonal naive)": "all guests' arrivals, test period: monthly total 3.9% (HotelGBM alone 4.8%, seasonal naive alone 3.9%), daily total 7.5%; international monthly 6.4%",
+    "Flight -> hotel bridge (bridge/rates)": "international monthly total 6.2% -> 5.7% with actual flights, 5.9% with forecast flights - test period",
+    "Route changes (third check of the rates)": "107 real launches / exits at country level: 9.5 hotel arrivals per 100 passengers (90%: 5.8 to 16.6); the rate table with the same weights 10.5 (7.6 - 13.9); dates moved +-26 weeks: 6.6 / 5.4",
+    "80% uncertainty bands": "on the test period the actual landed inside the band in 92% of hotel-arrival periods and 73% of flight periods (weeks and months; 80% expected)",
     "One network-wide rate": "13.6 hotel arrivals per 100 extra passengers; held-out error 766 vs own-country 749 vs none 799"
   },
   "inventory": {
@@ -15,6 +15,12 @@
       "on disk": true,
       "size MB": 25.1,
       "built": "2026-10-11T22:29:41"
+    },
+    "data/flight_raw": {
+      "description": "flight_data.xlsx as given (every column), for the API's flight tables",
+      "on disk": true,
+      "size MB": 20.9,
+      "built": "2026-10-13T19:56:04"
     },
     "data/hotel_train": {
       "description": "daily hotel grid per nationality + DOMESTIC, to 31 Jul 2025 (train files)",
@@ -26,7 +32,7 @@
       "description": "hotel test period: arrivals and same-day guests (no guests), Aug 2025 - Feb 2026",
       "on disk": true,
       "size MB": 0.3,
-      "built": "2026-10-11T22:29:42"
+      "built": "2026-11-01T18:50:45"
     },
     "hotel/departure": {
       "description": "departure-rate model (3 seeds): guests from known arrivals - the test submission",
@@ -76,26 +82,44 @@
       "size MB": 0.1,
       "built": "2026-10-13T01:38:05"
     },
+    "bridge/weekday": {
+      "description": "weekday barcode: own-nationality check-ins per passenger from within-week timing, with bootstrap errors (independent of the bridge; hotel data to 31 Jul 2025)",
+      "on disk": true,
+      "size MB": 0.0,
+      "built": "2026-11-01T18:17:36"
+    },
+    "bridge/season": {
+      "description": "seasonal multipliers of the conversion rate (weekday barcode by season, regions where it varies)",
+      "on disk": true,
+      "size MB": 0.0,
+      "built": "2026-11-01T18:50:46"
+    },
+    "bridge/rates": {
+      "description": "conversion rates per nationality: bridge and weekday measurements combined by precision, 80% range; plus the other-nationality assumption",
+      "on disk": true,
+      "size MB": 0.0,
+      "built": "2026-11-01T18:19:50"
+    },
     "simulator/baseline_arrivals": {
-      "description": "hotel arrivals and same-day guests forecast for the simulation period (no flights)",
+      "description": "hotel arrivals and same-day guests forecast for the simulation period (no flights): HotelGBM per nationality, totals reconciled with the seasonal naive",
       "on disk": true,
       "size MB": 0.3,
-      "built": "2026-10-12T22:58:26"
+      "built": "2026-11-01T18:52:13"
     },
     "backtest/hotel": {
       "description": "hotel forecasts from each month start Jan 2024 - Jan 2025 (models refitted twice) vs what happened: arrivals, guests, and guests from known arrivals",
       "on disk": true,
       "size MB": 8.7,
-      "built": "2026-10-13T19:19:01"
+      "built": "2026-11-01T19:15:03"
     },
     "backtest/flight": {
-      "description": "flight model trained to 31 Dec 2024, a forecast every Monday Jan - Sep 2025, vs what flew",
+      "description": "flight model trained to 31 Dec 2024, a forecast every week Jan - Sep 2025, vs what flew",
       "on disk": true,
       "size MB": 33.4,
       "built": "2026-10-13T19:12:23"
     },
     "eval/flight_validation": {
-      "description": "backtest/flight scored: a forecast every Monday Jan - Sep 2025",
+      "description": "backtest/flight scored: a forecast every week Jan - Sep 2025",
       "on disk": true,
       "size MB": 0.0,
       "built": "2026-10-13T19:04:38"
@@ -112,17 +136,23 @@
       "size MB": 0.0,
       "built": "2026-10-13T19:06:57"
     },
+    "eval/hotel_single_origin": {
+      "description": "departure-rate model the way the deliverable works: ONE 212-day forecast from each of 6 origins (model refitted before each) vs the team's benchmark",
+      "on disk": true,
+      "size MB": 0.0,
+      "built": "2026-11-01T19:17:45"
+    },
     "eval/hotel_full": {
-      "description": "hotel forecast with nothing known vs the actual arrivals in the test files (Aug 2025 - Feb 2026)",
+      "description": "hotel arrivals with nothing known, test window (Aug 2025 - Feb 2026): HotelGBM alone, the seasonal naive, and the reconciled forecast the simulator uses, vs the arrivals published in the test files",
       "on disk": true,
       "size MB": 0.6,
-      "built": "2026-10-13T19:06:57"
+      "built": "2026-11-01T19:17:59"
     },
     "eval/bridge_test": {
       "description": "hotel forecast alone vs + bridge with forecast P2P vs + bridge with actual P2P, test period",
       "on disk": true,
       "size MB": 0.0,
-      "built": "2026-10-13T19:07:47"
+      "built": "2026-11-01T19:18:45"
     },
     "eval/bridge_folds": {
       "description": "total daily hotel error: no correction vs own-country bridge vs one network-wide rate, leave-one-refit-out",
@@ -131,22 +161,22 @@
       "built": "2026-10-13T19:07:47"
     },
     "eval/route_events": {
-      "description": "real route launches / exits: measured hotel response vs the simulator's conversion rates",
+      "description": "real route launches / exits at country level: the own-nationality hotel response vs the rate table, with the +-26-week placebo",
       "on disk": true,
       "size MB": 0.0,
-      "built": "2026-10-13T19:07:47"
+      "built": "2026-11-01T19:18:47"
     },
     "eval/guest_engine": {
       "description": "simulator guests: fixed departure rates vs re-running the departure model, 4 test changes",
       "on disk": true,
       "size MB": 0.0,
-      "built": "2026-10-13T19:08:41"
+      "built": "2026-11-01T19:19:49"
     },
     "eval/uncertainty": {
       "description": "80% bands from the back-tests, checked on the real test period: how often the actual fell inside",
       "on disk": true,
       "size MB": 0.0,
-      "built": "2026-10-13T19:20:35"
+      "built": "2026-11-01T19:19:50"
     }
   },
   "flight": {
@@ -400,77 +430,289 @@
       "WMAPE 152-245 days": 14.6711769536
     }
   },
-  "hotel_full": {
-    "international": {
-      "nationality x day": 32.0484787744,
-      "total x day": 13.3255135465,
-      "total x week": 11.783404877,
-      "total x month": 9.9531056447,
-      "bias %": -5.3401446923
+  "hotel_single_origin": {
+    "2024-02-01 / departure-rate model": {
+      "nationalities scored": 46.0,
+      "days": 212.0,
+      "WMAPE 1-7": 5.8820248067,
+      "WMAPE 8-30": 9.5241084101,
+      "WMAPE 31-90": 11.9785005128,
+      "WMAPE 91-151": 13.377381279,
+      "WMAPE 152-245": 13.5735071132,
+      "average of groups": 10.1905037521,
+      "macro all days": 11.7632146057,
+      "total guests WMAPE": 2.715220924,
+      "bias %": 0.1461529717,
+      "DOMESTIC WMAPE": 4.6036976741
     },
-    "domestic": {
+    "2024-02-01 / benchmark (month x weekday rate)": {
+      "nationalities scored": 46.0,
+      "days": 212.0,
+      "WMAPE 1-7": 10.2097239415,
+      "WMAPE 8-30": 15.5855308102,
+      "WMAPE 31-90": 16.0795907019,
+      "WMAPE 91-151": 15.225367262,
+      "WMAPE 152-245": 16.4684175772,
+      "average of groups": 14.2750531789,
+      "macro all days": 15.0088697365,
+      "total guests WMAPE": 5.133156407,
+      "bias %": 3.9790276469,
+      "DOMESTIC WMAPE": 6.4767599045
+    },
+    "2024-05-01 / departure-rate model": {
+      "nationalities scored": 46.0,
+      "days": 212.0,
+      "WMAPE 1-7": 9.6514197424,
+      "WMAPE 8-30": 11.6826786034,
+      "WMAPE 31-90": 13.5217127338,
+      "WMAPE 91-151": 13.0956081376,
+      "WMAPE 152-245": 13.0745218102,
+      "average of groups": 11.9878548043,
+      "macro all days": 12.6198853891,
+      "total guests WMAPE": 3.4009820954,
+      "bias %": 2.787595576,
+      "DOMESTIC WMAPE": 7.5284594254
+    },
+    "2024-05-01 / benchmark (month x weekday rate)": {
+      "nationalities scored": 46.0,
+      "days": 212.0,
+      "WMAPE 1-7": 12.6771007798,
+      "WMAPE 8-30": 14.1210741346,
+      "WMAPE 31-90": 17.092457131,
+      "WMAPE 91-151": 15.3235279155,
+      "WMAPE 152-245": 15.6685915366,
+      "average of groups": 14.8035399902,
+      "macro all days": 15.2047971302,
+      "total guests WMAPE": 4.1569759252,
+      "bias %": 2.8818695812,
+      "DOMESTIC WMAPE": 5.6874427533
+    },
+    "2024-08-01 / departure-rate model": {
+      "nationalities scored": 46.0,
+      "days": 212.0,
+      "WMAPE 1-7": 8.8256979433,
+      "WMAPE 8-30": 11.8419780145,
+      "WMAPE 31-90": 10.7315427782,
+      "WMAPE 91-151": 12.6303464429,
+      "WMAPE 152-245": 12.8945987448,
+      "average of groups": 11.0073912947,
+      "macro all days": 12.0995867409,
+      "total guests WMAPE": 3.54337087,
+      "bias %": -2.2563750048,
+      "DOMESTIC WMAPE": 4.5703860271
+    },
+    "2024-08-01 / benchmark (month x weekday rate)": {
+      "nationalities scored": 46.0,
+      "days": 212.0,
+      "WMAPE 1-7": 11.0905012313,
+      "WMAPE 8-30": 14.9689335033,
+      "WMAPE 31-90": 14.4238452152,
+      "WMAPE 91-151": 17.4878140233,
+      "WMAPE 152-245": 15.5483928243,
+      "average of groups": 14.4927734932,
+      "macro all days": 15.6053507153,
+      "total guests WMAPE": 4.5607104786,
+      "bias %": 3.0052714362,
+      "DOMESTIC WMAPE": 5.8151209853
+    },
+    "2024-11-01 / departure-rate model": {
+      "nationalities scored": 46.0,
+      "days": 212.0,
+      "WMAPE 1-7": 12.7745745076,
+      "WMAPE 8-30": 11.6792961341,
+      "WMAPE 31-90": 12.8448474672,
+      "WMAPE 91-151": 12.4953130179,
+      "WMAPE 152-245": 11.2958366697,
+      "average of groups": 12.4485077817,
+      "macro all days": 12.2347814688,
+      "total guests WMAPE": 2.9385381708,
+      "bias %": 0.9120245537,
+      "DOMESTIC WMAPE": 4.2733558211
+    },
+    "2024-11-01 / benchmark (month x weekday rate)": {
+      "nationalities scored": 46.0,
+      "days": 212.0,
+      "WMAPE 1-7": 19.4787741304,
+      "WMAPE 8-30": 16.0184764866,
+      "WMAPE 31-90": 16.7715803817,
+      "WMAPE 91-151": 14.6172652707,
+      "WMAPE 152-245": 14.4261777671,
+      "average of groups": 16.7215240674,
+      "macro all days": 15.5284337291,
+      "total guests WMAPE": 4.9317252805,
+      "bias %": 2.8837419464,
+      "DOMESTIC WMAPE": 6.557321652
+    },
+    "2025-02-01 / departure-rate model": {
+      "nationalities scored": 46.0,
+      "days": 181.0,
+      "WMAPE 1-7": 8.7886854181,
+      "WMAPE 8-30": 13.9082102326,
+      "WMAPE 31-90": 11.5683010141,
+      "WMAPE 91-151": 13.4703853318,
+      "WMAPE 152-245": 12.3642339845,
+      "average of groups": 11.9338954992,
+      "macro all days": 12.2515874336,
+      "total guests WMAPE": 2.7779283297,
+      "bias %": -0.605011082,
+      "DOMESTIC WMAPE": 3.9418661592
+    },
+    "2025-02-01 / benchmark (month x weekday rate)": {
+      "nationalities scored": 46.0,
+      "days": 181.0,
+      "WMAPE 1-7": 11.4308887394,
+      "WMAPE 8-30": 15.0856899897,
+      "WMAPE 31-90": 14.3324082867,
+      "WMAPE 91-151": 15.3812018895,
+      "WMAPE 152-245": 14.1845320083,
+      "average of groups": 14.0575472263,
+      "macro all days": 14.186662758,
+      "total guests WMAPE": 3.9677206066,
+      "bias %": 1.9728808074,
+      "DOMESTIC WMAPE": 6.1170111608
+    },
+    "2025-05-01 / departure-rate model": {
+      "nationalities scored": 46.0,
+      "days": 92.0,
+      "WMAPE 1-7": 8.6499445719,
+      "WMAPE 8-30": 10.5880115375,
+      "WMAPE 31-90": 12.3606358171,
+      "WMAPE 91-151": 12.1591519458,
+      "WMAPE 152-245": null,
+      "average of groups": 10.9394359681,
+      "macro all days": 11.5815008994,
+      "total guests WMAPE": 2.4363233073,
+      "bias %": 0.7754236616,
+      "DOMESTIC WMAPE": 4.0161640608
+    },
+    "2025-05-01 / benchmark (month x weekday rate)": {
+      "nationalities scored": 46.0,
+      "days": 92.0,
+      "WMAPE 1-7": 12.7381895208,
+      "WMAPE 8-30": 13.2814329204,
+      "WMAPE 31-90": 15.2011203317,
+      "WMAPE 91-151": 16.7420469939,
+      "WMAPE 152-245": null,
+      "average of groups": 14.4906974417,
+      "macro all days": 14.4744783614,
+      "total guests WMAPE": 2.7164044326,
+      "bias %": -0.1253434048,
+      "DOMESTIC WMAPE": 4.0100022841
+    }
+  },
+  "hotel_full": {
+    "international / HotelGBM": {
+      "nationality x day": 31.7158746362,
+      "total x day": 13.3796380774,
+      "total x week": 11.5975649031,
+      "total x month": 10.1277026126,
+      "bias %": -5.6727488304
+    },
+    "international / seasonal naive": {
+      "nationality x day": 34.1067555994,
+      "total x day": 10.4684683891,
+      "total x week": 7.2937003886,
+      "total x month": 3.7801417357,
+      "bias %": 0.679679096
+    },
+    "international / reconciled (simulator)": {
+      "nationality x day": 31.1546850513,
+      "total x day": 10.5141027837,
+      "total x week": 8.5926639282,
+      "total x month": 6.3890451296,
+      "bias %": -2.4949040271
+    },
+    "domestic / HotelGBM": {
       "nationality x day": 12.803125843,
       "total x day": 12.803125843,
-      "total x week": 8.8619301301,
+      "total x week": 8.9326782035,
       "total x month": 6.9027751714,
       "bias %": 5.5684792565
     },
-    "all guests": {
-      "nationality x day": 23.5034174872,
-      "total x day": 9.0993171953,
-      "total x week": 6.7283727836,
-      "total x month": 4.7667977158,
-      "bias %": -0.4966450416
+    "domestic / seasonal naive": {
+      "nationality x day": 11.9922440157,
+      "total x day": 11.9922440157,
+      "total x week": 7.6248041702,
+      "total x month": 6.6508745812,
+      "bias %": 5.3567568958
+    },
+    "domestic / reconciled (simulator)": {
+      "nationality x day": 11.6022958204,
+      "total x day": 11.6022958204,
+      "total x week": 8.0583055258,
+      "total x month": 6.6502055945,
+      "bias %": 5.4626180761
+    },
+    "all guests / HotelGBM": {
+      "nationality x day": 23.3184917395,
+      "total x day": 9.1110411766,
+      "total x week": 6.4465706394,
+      "total x month": 4.8088462582,
+      "bias %": -0.6815707892
+    },
+    "all guests / seasonal naive": {
+      "nationality x day": 24.2877692969,
+      "total x day": 8.3907168291,
+      "total x week": 5.4349524365,
+      "total x month": 3.9232496309,
+      "bias %": 2.7563319164
+    },
+    "all guests / reconciled (simulator)": {
+      "nationality x day": 22.4732976595,
+      "total x day": 7.4982059131,
+      "total x week": 5.3107673984,
+      "total x month": 3.9312399898,
+      "bias %": 1.0382873001
     }
   },
   "bridge": {
     "test": {
       "total per day": {
-        "hotel only": 13.33,
-        "+ bridge (forecast P2P)": 13.52,
-        "+ bridge (actual P2P)": 12.65,
-        "gain from bridge, forecast P2P": -0.19,
-        "gain from bridge, actual P2P": 0.68
+        "hotel only": 10.48,
+        "+ bridge (forecast P2P)": 11.05,
+        "+ bridge (actual P2P)": 10.42,
+        "gain from bridge, forecast P2P": -0.57,
+        "gain from bridge, actual P2P": 0.06
       },
       "nationality x day": {
-        "hotel only": 32.05,
-        "+ bridge (forecast P2P)": 31.91,
-        "+ bridge (actual P2P)": 30.6,
-        "gain from bridge, forecast P2P": 0.14,
-        "gain from bridge, actual P2P": 1.44
+        "hotel only": 31.49,
+        "+ bridge (forecast P2P)": 31.43,
+        "+ bridge (actual P2P)": 30.1,
+        "gain from bridge, forecast P2P": 0.07,
+        "gain from bridge, actual P2P": 1.39
       },
       "total per week": {
-        "hotel only": 11.78,
-        "+ bridge (forecast P2P)": 11.47,
-        "+ bridge (actual P2P)": 10.74,
-        "gain from bridge, forecast P2P": 0.32,
-        "gain from bridge, actual P2P": 1.04
+        "hotel only": 8.54,
+        "+ bridge (forecast P2P)": 8.88,
+        "+ bridge (actual P2P)": 8.49,
+        "gain from bridge, forecast P2P": -0.34,
+        "gain from bridge, actual P2P": 0.04
       },
       "nationality x week": {
-        "hotel only": 25.85,
-        "+ bridge (forecast P2P)": 25.48,
-        "+ bridge (actual P2P)": 24.31,
-        "gain from bridge, forecast P2P": 0.37,
-        "gain from bridge, actual P2P": 1.54
+        "hotel only": 25.01,
+        "+ bridge (forecast P2P)": 24.88,
+        "+ bridge (actual P2P)": 23.87,
+        "gain from bridge, forecast P2P": 0.13,
+        "gain from bridge, actual P2P": 1.14
       },
       "total per month": {
-        "hotel only": 9.95,
-        "+ bridge (forecast P2P)": 9.46,
-        "+ bridge (actual P2P)": 8.51,
-        "gain from bridge, forecast P2P": 0.49,
-        "gain from bridge, actual P2P": 1.45
+        "hotel only": 6.21,
+        "+ bridge (forecast P2P)": 5.88,
+        "+ bridge (actual P2P)": 5.72,
+        "gain from bridge, forecast P2P": 0.33,
+        "gain from bridge, actual P2P": 0.49
       },
       "nationality x month": {
-        "hotel only": 21.48,
-        "+ bridge (forecast P2P)": 20.42,
-        "+ bridge (actual P2P)": 19.44,
-        "gain from bridge, forecast P2P": 1.07,
-        "gain from bridge, actual P2P": 2.04
+        "hotel only": 20.23,
+        "+ bridge (forecast P2P)": 19.33,
+        "+ bridge (actual P2P)": 18.9,
+        "gain from bridge, forecast P2P": 0.9,
+        "gain from bridge, actual P2P": 1.33
       },
       "bias (whole period)": {
-        "hotel only": -5.34,
-        "+ bridge (forecast P2P)": -4.13,
-        "+ bridge (actual P2P)": -3.69,
+        "hotel only": -2.15,
+        "+ bridge (forecast P2P)": -0.95,
+        "+ bridge (actual P2P)": -0.2,
         "gain from bridge, forecast P2P": null,
         "gain from bridge, actual P2P": null
       }
@@ -530,409 +772,768 @@
     "conversion": {
       "ARMENIA": {
         "region": "Russia & CIS",
-        "source": "estimated",
-        "central": 14.7817575549,
-        "low": 11.9520753812,
-        "high": 18.656711927
+        "source": "measured (bridge + weekday)",
+        "low": 9.9139804424,
+        "central": 12.5828288366,
+        "high": 15.2516772309,
+        "bridge": 14.7817575549,
+        "weekday": 10.6107164564,
+        "rate_sd": 2.0824347646,
+        "agreement_p": 0.2381983243,
+        "methods agree": true,
+        "next_day_share": 0.19675073,
+        "non_own_share": 0.0871069055
       },
       "AUSTRALIA": {
         "region": "East Asia & Pacific",
         "source": "region median",
-        "central": 28.7813728402,
-        "low": 18.6282901335,
-        "high": 37.4357020108
+        "low": 11.5987001662,
+        "central": 20.8011851791,
+        "high": 30.4217624573,
+        "bridge": null,
+        "weekday": null,
+        "rate_sd": null,
+        "agreement_p": null,
+        "methods agree": null,
+        "next_day_share": 0.0,
+        "non_own_share": 0.1335362034
       },
       "AUSTRIA": {
         "region": "Western Europe",
-        "source": "estimated",
-        "central": 8.51353527,
-        "low": 5.2275435316,
-        "high": 11.5609610127
+        "source": "measured (bridge + weekday)",
+        "low": 5.7839407234,
+        "central": 8.0503094574,
+        "high": 10.3166781913,
+        "bridge": 8.51353527,
+        "weekday": 7.4242567824,
+        "rate_sd": 1.7683900858,
+        "agreement_p": 0.7607275272,
+        "methods agree": true,
+        "next_day_share": 0.2885036254,
+        "non_own_share": 0.2118239898
       },
       "AZERBAIJAN": {
         "region": "Russia & CIS",
-        "source": "estimated",
-        "central": 4.8754647329,
-        "low": 2.3452190954,
-        "high": 9.1913670239
+        "source": "measured (bridge + weekday)",
+        "low": 2.5868007599,
+        "central": 4.6783819397,
+        "high": 6.7699631196,
+        "bridge": 4.8754647329,
+        "weekday": 4.5547688199,
+        "rate_sd": 1.632007787,
+        "agreement_p": 0.9238073972,
+        "methods agree": true,
+        "next_day_share": 0.0504674388,
+        "non_own_share": 0.0173746106
       },
       "BAHRAIN": {
         "region": "Gulf",
-        "source": "estimated",
-        "central": 13.9522031359,
-        "low": 11.5417381083,
-        "high": 16.4932536362
+        "source": "measured (bridge + weekday)",
+        "low": 12.3992358866,
+        "central": 14.3587896005,
+        "high": 16.3183433145,
+        "bridge": 13.9522031359,
+        "weekday": 14.9612613317,
+        "rate_sd": 1.5289901014,
+        "agreement_p": 0.7461666257,
+        "methods agree": true,
+        "next_day_share": 0.2145065985,
+        "non_own_share": 0.5005889677
       },
       "BELGIUM": {
         "region": "Western Europe",
-        "source": "estimated",
-        "central": 30.041713234,
-        "low": 17.6376790747,
-        "high": 42.9727121365
+        "source": "measured (bridge + weekday)",
+        "low": 29.6118796184,
+        "central": 36.4225261336,
+        "high": 43.2331726488,
+        "bridge": 30.041713234,
+        "weekday": 39.0427188747,
+        "rate_sd": 5.3141748714,
+        "agreement_p": 0.4416384341,
+        "methods agree": true,
+        "next_day_share": 0.2298198925,
+        "non_own_share": 0.1861485746
       },
       "BRAZIL": {
         "region": "Americas",
         "source": "region median",
-        "central": 35.9772917921,
-        "low": 17.1477508538,
-        "high": 58.1745939397
+        "low": 19.6111061799,
+        "central": 31.4530153708,
+        "high": 43.2949245617,
+        "bridge": null,
+        "weekday": null,
+        "rate_sd": null,
+        "agreement_p": null,
+        "methods agree": null,
+        "next_day_share": 0.0,
+        "non_own_share": 0.1335362034
       },
       "CANADA": {
         "region": "Americas",
-        "source": "estimated",
-        "central": 18.9935248038,
-        "low": 8.2529269818,
-        "high": 33.6306871191
+        "source": "measured (bridge + weekday)",
+        "low": 5.6223186086,
+        "central": 15.3975999694,
+        "high": 25.1728813301,
+        "bridge": 18.9935248038,
+        "weekday": 10.5430581767,
+        "rate_sd": 7.6274043077,
+        "agreement_p": 0.5838460174,
+        "methods agree": true,
+        "next_day_share": 0.0171399121,
+        "non_own_share": 0.2215677552
       },
       "CHINA": {
         "region": "East Asia & Pacific",
-        "source": "estimated",
-        "central": 90.3429955161,
-        "low": 21.5346237381,
-        "high": 100.0
+        "source": "measured (bridge + weekday)",
+        "low": 48.8483754843,
+        "central": 68.1353724784,
+        "high": 87.4223694725,
+        "bridge": 90.3429955161,
+        "weekday": 62.0796854415,
+        "rate_sd": 15.049154958,
+        "agreement_p": 0.4409528659,
+        "methods agree": true,
+        "next_day_share": 0.3970771733,
+        "non_own_share": 0.0011026489
       },
       "CZECHIA": {
         "region": "Eastern Europe & Turkey",
         "source": "region median",
-        "central": 9.0638480342,
-        "low": 6.6011014137,
-        "high": 12.5600910871
+        "low": 6.1688673949,
+        "central": 8.5927993751,
+        "high": 11.0167313553,
+        "bridge": null,
+        "weekday": null,
+        "rate_sd": null,
+        "agreement_p": null,
+        "methods agree": null,
+        "next_day_share": 0.0,
+        "non_own_share": 0.1335362034
       },
       "DENMARK": {
         "region": "Western Europe",
         "source": "region median",
-        "central": 30.0926253022,
-        "low": 20.5856248392,
-        "high": 39.8506661241
+        "low": 23.846112076,
+        "central": 30.3681630535,
+        "high": 36.8902140311,
+        "bridge": null,
+        "weekday": null,
+        "rate_sd": null,
+        "agreement_p": null,
+        "methods agree": null,
+        "next_day_share": 0.0,
+        "non_own_share": 0.1335362034
       },
       "EGYPT": {
         "region": "Middle East & Africa",
-        "source": "estimated",
-        "central": 1.8381805656,
-        "low": 0.8680740795,
-        "high": 3.0032249206
+        "source": "measured (bridge + weekday)",
+        "low": 0.0,
+        "central": 0.0,
+        "high": 2.6310610047,
+        "bridge": 1.8381805656,
+        "weekday": -2.2748832275,
+        "rate_sd": 2.0529502221,
+        "agreement_p": 0.0175266609,
+        "methods agree": false,
+        "next_day_share": 0.1797215288,
+        "non_own_share": 0.0091520417
       },
       "FINLAND": {
         "region": "Western Europe",
         "source": "region median",
-        "central": 30.0926253022,
-        "low": 20.5856248392,
-        "high": 39.8506661241
+        "low": 23.846112076,
+        "central": 30.3681630535,
+        "high": 36.8902140311,
+        "bridge": null,
+        "weekday": null,
+        "rate_sd": null,
+        "agreement_p": null,
+        "methods agree": null,
+        "next_day_share": 0.0,
+        "non_own_share": 0.1335362034
       },
       "FRANCE": {
         "region": "Western Europe",
-        "source": "estimated",
-        "central": 21.0039828555,
-        "low": 17.2440361868,
-        "high": 24.552674298
+        "source": "measured (bridge + weekday)",
+        "low": 17.2314781495,
+        "central": 20.5268587228,
+        "high": 23.8222392962,
+        "bridge": 21.0039828555,
+        "weekday": 18.2691069224,
+        "rate_sd": 2.5713019455,
+        "agreement_p": 0.6864730139,
+        "methods agree": true,
+        "next_day_share": 0.3624966429,
+        "non_own_share": 0.1245308048
       },
       "GERMANY": {
         "region": "Western Europe",
-        "source": "estimated",
-        "central": 50.0134627683,
-        "low": 41.8674996425,
-        "high": 56.8415230065
+        "source": "measured (bridge + weekday)",
+        "low": 36.2190524255,
+        "central": 43.513896847,
+        "high": 50.8087412684,
+        "bridge": 50.0134627683,
+        "weekday": 38.5291544721,
+        "rate_sd": 5.6919822265,
+        "agreement_p": 0.1124321868,
+        "methods agree": true,
+        "next_day_share": 0.3559542479,
+        "non_own_share": 0.1609989833
       },
       "INDIA": {
         "region": "South Asia",
-        "source": "estimated",
-        "central": 1.2992358166,
-        "low": 5.891118738e-20,
-        "high": 3.8590536547
+        "source": "measured (bridge + weekday)",
+        "low": 0.0,
+        "central": 1.3799776129,
+        "high": 3.2533485346,
+        "bridge": 1.2992358166,
+        "weekday": 1.7326050078,
+        "rate_sd": 1.4617438527,
+        "agreement_p": 0.9081006661,
+        "methods agree": true,
+        "next_day_share": 5.073363828e-24,
+        "non_own_share": 0.0029955847
       },
       "IRELAND": {
         "region": "Western Europe",
-        "source": "estimated",
-        "central": 36.2897746572,
-        "low": 26.4986987541,
-        "high": 48.9502985495
+        "source": "measured (bridge + weekday)",
+        "low": 27.475836427,
+        "central": 34.6258822365,
+        "high": 41.775928046,
+        "bridge": 36.2897746572,
+        "weekday": 33.6123523795,
+        "rate_sd": 5.5789995393,
+        "agreement_p": 0.8159410239,
+        "methods agree": true,
+        "next_day_share": 0.364611409,
+        "non_own_share": 0.1968488399
       },
       "ISRAEL": {
         "region": "Middle East & Africa",
-        "source": "estimated",
-        "central": 33.3283041922,
-        "low": 26.4190754654,
-        "high": 38.9686243568
+        "source": "measured (bridge + weekday)",
+        "low": 28.1634009377,
+        "central": 32.0388739889,
+        "high": 35.91434704,
+        "bridge": 33.3283041922,
+        "weekday": 31.2343668381,
+        "rate_sd": 3.0239334044,
+        "agreement_p": 0.7362562322,
+        "methods agree": true,
+        "next_day_share": 0.2227603922,
+        "non_own_share": 0.1828828336
       },
       "ITALY": {
         "region": "Western Europe",
-        "source": "estimated",
-        "central": 30.1435373704,
-        "low": 23.5335706038,
-        "high": 36.7286201117
+        "source": "measured (bridge + weekday)",
+        "low": 25.7725050363,
+        "central": 30.3609950869,
+        "high": 34.9494851374,
+        "bridge": 30.1435373704,
+        "weekday": 30.6154646131,
+        "rate_sd": 3.5802824989,
+        "agreement_p": 0.9476139459,
+        "methods agree": true,
+        "next_day_share": 0.1956683157,
+        "non_own_share": 0.1104338623
       },
       "JAPAN": {
         "region": "East Asia & Pacific",
-        "source": "estimated",
-        "central": 21.3440410274,
-        "low": 15.7219565289,
-        "high": 27.4103628575
+        "source": "measured (bridge + weekday)",
+        "low": 0.0,
+        "central": 11.7473438604,
+        "high": 24.3308722515,
+        "bridge": 21.3440410274,
+        "weekday": 1.7016930311,
+        "rate_sd": 9.8186082952,
+        "agreement_p": 0.0068357778,
+        "methods agree": false,
+        "next_day_share": 0.4356706147,
+        "non_own_share": 0.0275494483
       },
       "JORDAN": {
         "region": "Middle East & Africa",
-        "source": "estimated",
-        "central": 3.3979949802,
-        "low": 2.283571733,
-        "high": 4.8462540901
+        "source": "measured (bridge + weekday)",
+        "low": 1.9034219329,
+        "central": 2.9372226702,
+        "high": 3.9710234075,
+        "bridge": 3.3979949802,
+        "weekday": 2.0789330303,
+        "rate_sd": 0.8066485154,
+        "agreement_p": 0.4356221788,
+        "methods agree": true,
+        "next_day_share": 0.2020775085,
+        "non_own_share": 0.4394443427
       },
       "KAZAKHSTAN": {
         "region": "Russia & CIS",
-        "source": "estimated",
-        "central": 10.9359412694,
-        "low": 6.6164702086,
-        "high": 14.760073085
+        "source": "measured (bridge + weekday)",
+        "low": 1.3486872997,
+        "central": 6.8795574705,
+        "high": 12.4104276414,
+        "bridge": 10.9359412694,
+        "weekday": 2.2881811365,
+        "rate_sd": 4.3155978237,
+        "agreement_p": 0.0777435112,
+        "methods agree": true,
+        "next_day_share": 0.5098622263,
+        "non_own_share": 0.0964276389
       },
       "KUWAIT": {
         "region": "Gulf",
-        "source": "estimated",
-        "central": 41.0331720819,
-        "low": 34.178641345,
-        "high": 47.0504524529
+        "source": "measured (bridge + weekday)",
+        "low": 41.2714811418,
+        "central": 45.2508115878,
+        "high": 49.2301420339,
+        "bridge": 41.0331720819,
+        "weekday": 47.5366501521,
+        "rate_sd": 3.1049706976,
+        "agreement_p": 0.3033850046,
+        "methods agree": true,
+        "next_day_share": 0.0549046035,
+        "non_own_share": 0.6465484799
       },
       "LEBANON": {
         "region": "Middle East & Africa",
-        "source": "estimated",
-        "central": 3.0566733194,
-        "low": 0.620541697,
-        "high": 6.2172464456
+        "source": "measured (bridge + weekday)",
+        "low": 1.3011501057,
+        "central": 2.9705973618,
+        "high": 4.6400446178,
+        "bridge": 3.0566733194,
+        "weekday": 2.9267461466,
+        "rate_sd": 1.3026273846,
+        "agreement_p": 0.9623824404,
+        "methods agree": true,
+        "next_day_share": 0.3834044241,
+        "non_own_share": 0.2394838271
       },
       "MEXICO": {
         "region": "Americas",
         "source": "region median",
-        "central": 35.9772917921,
-        "low": 17.1477508538,
-        "high": 58.1745939397
+        "low": 19.6111061799,
+        "central": 31.4530153708,
+        "high": 43.2949245617,
+        "bridge": null,
+        "weekday": null,
+        "rate_sd": null,
+        "agreement_p": null,
+        "methods agree": null,
+        "next_day_share": 0.0,
+        "non_own_share": 0.1335362034
       },
       "MOROCCO": {
         "region": "Middle East & Africa",
         "source": "region median",
-        "central": 3.2273341498,
-        "low": 1.5758229063,
-        "high": 5.5317502679
+        "low": 1.6022860193,
+        "central": 2.953910016,
+        "high": 4.3055340127,
+        "bridge": null,
+        "weekday": null,
+        "rate_sd": null,
+        "agreement_p": null,
+        "methods agree": null,
+        "next_day_share": 0.0,
+        "non_own_share": 0.1335362034
       },
       "NETHERLANDS": {
         "region": "Western Europe",
-        "source": "estimated",
-        "central": 32.8878681831,
-        "low": 23.9618124971,
-        "high": 43.9625095087
+        "source": "measured (bridge + weekday)",
+        "low": 21.9197191157,
+        "central": 30.3753310202,
+        "high": 38.8309429247,
+        "bridge": 32.8878681831,
+        "weekday": 25.3814280431,
+        "rate_sd": 6.5976996758,
+        "agreement_p": 0.5913449315,
+        "methods agree": true,
+        "next_day_share": 0.4024211983,
+        "non_own_share": 0.1335362034
       },
       "NORWAY": {
         "region": "Western Europe",
         "source": "region median",
-        "central": 30.0926253022,
-        "low": 20.5856248392,
-        "high": 39.8506661241
+        "low": 23.846112076,
+        "central": 30.3681630535,
+        "high": 36.8902140311,
+        "bridge": null,
+        "weekday": null,
+        "rate_sd": null,
+        "agreement_p": null,
+        "methods agree": null,
+        "next_day_share": 0.0,
+        "non_own_share": 0.1335362034
       },
       "OMAN": {
         "region": "Gulf",
-        "source": "estimated",
-        "central": 2.873094465e-27,
-        "low": 2.873094465e-27,
-        "high": 3.4500481658
+        "source": "measured (bridge + weekday)",
+        "low": 0.0,
+        "central": 7.8666324792,
+        "high": 18.9896791914,
+        "bridge": 2.873094465e-27,
+        "weekday": 17.441960574,
+        "rate_sd": 8.6790314546,
+        "agreement_p": 0.0031663227,
+        "methods agree": false,
+        "next_day_share": 0.6472624578,
+        "non_own_share": 0.3927310567
       },
       "PAKISTAN": {
         "region": "South Asia",
         "source": "region median",
-        "central": 18.9430202152,
-        "low": 11.9520753812,
-        "high": 24.552674298
+        "low": 9.4593095913,
+        "central": 12.8919844651,
+        "high": 20.2688931596,
+        "bridge": null,
+        "weekday": null,
+        "rate_sd": null,
+        "agreement_p": null,
+        "methods agree": null,
+        "next_day_share": 0.0,
+        "non_own_share": 0.1335362034
       },
       "PHILIPPINES": {
         "region": "East Asia & Pacific",
-        "source": "estimated",
-        "central": 3.1040110377,
-        "low": 2.807406765e-19,
-        "high": 7.908463872
+        "source": "measured (bridge + weekday)",
+        "low": 0.0,
+        "central": 0.0,
+        "high": 8.9407996642,
+        "bridge": 3.1040110377,
+        "weekday": -10.8525359438,
+        "rate_sd": 6.9762793884,
+        "agreement_p": 0.0048832656,
+        "methods agree": false,
+        "next_day_share": 0.4349531987,
+        "non_own_share": 0.0005949483
       },
       "POLAND": {
         "region": "Eastern Europe & Turkey",
-        "source": "estimated",
-        "central": 10.8780819496,
-        "low": 7.6147849084,
-        "high": 15.4992324208
+        "source": "measured (bridge + weekday)",
+        "low": 6.7259665345,
+        "central": 9.6985672275,
+        "high": 12.6711679205,
+        "bridge": 10.8780819496,
+        "weekday": 8.0032618284,
+        "rate_sd": 2.3194449852,
+        "agreement_p": 0.5420834501,
+        "methods agree": true,
+        "next_day_share": 0.0854076486,
+        "non_own_share": 0.0448772407
       },
       "QATAR": {
         "region": "Gulf",
-        "source": "estimated",
-        "central": 18.9430202152,
-        "low": 12.6005625002,
-        "high": 26.4477111758
+        "source": "measured (bridge + weekday)",
+        "low": 0.6446965984,
+        "central": 10.456794879,
+        "high": 20.2688931596,
+        "bridge": 18.9430202152,
+        "weekday": 3.5495600345,
+        "rate_sd": 7.6561316172,
+        "agreement_p": 0.006082162,
+        "methods agree": false,
+        "next_day_share": 0.2975592678,
+        "non_own_share": 0.7551717724
       },
       "ROMANIA": {
         "region": "Eastern Europe & Turkey",
         "source": "region median",
-        "central": 9.0638480342,
-        "low": 6.6011014137,
-        "high": 12.5600910871
+        "low": 6.1688673949,
+        "central": 8.5927993751,
+        "high": 11.0167313553,
+        "bridge": null,
+        "weekday": null,
+        "rate_sd": null,
+        "agreement_p": null,
+        "methods agree": null,
+        "next_day_share": 0.0,
+        "non_own_share": 0.1335362034
       },
       "RUSSIAN FEDERATION": {
         "region": "Russia & CIS",
-        "source": "estimated",
-        "central": 37.0351269334,
-        "low": 25.6723567016,
-        "high": 49.4079132727
+        "source": "measured (bridge + weekday)",
+        "low": 32.5972375934,
+        "central": 44.31452603,
+        "high": 56.0318144666,
+        "bridge": 37.0351269334,
+        "weekday": 55.7974823723,
+        "rate_sd": 9.1427032121,
+        "agreement_p": 0.2404833853,
+        "methods agree": true,
+        "next_day_share": 0.0200605274,
+        "non_own_share": 0.0502042243
       },
       "SAUDI ARABIA": {
         "region": "Gulf",
-        "source": "estimated",
-        "central": 34.558814208,
-        "low": 24.6815432422,
-        "high": 44.2631273418
+        "source": "measured (bridge + weekday)",
+        "low": 17.6964246153,
+        "central": 27.1199402303,
+        "high": 36.5434558453,
+        "bridge": 34.558814208,
+        "weekday": 19.8519604536,
+        "rate_sd": 7.3529304112,
+        "agreement_p": 0.1592190986,
+        "methods agree": true,
+        "next_day_share": 0.2329308488,
+        "non_own_share": 0.394390214
       },
       "SOUTH AFRICA": {
         "region": "Middle East & Africa",
         "source": "region median",
-        "central": 3.2273341498,
-        "low": 1.5758229063,
-        "high": 5.5317502679
+        "low": 1.6022860193,
+        "central": 2.953910016,
+        "high": 4.3055340127,
+        "bridge": null,
+        "weekday": null,
+        "rate_sd": null,
+        "agreement_p": null,
+        "methods agree": null,
+        "next_day_share": 0.0,
+        "non_own_share": 0.1335362034
       },
       "SOUTH KOREA": {
         "region": "East Asia & Pacific",
-        "source": "estimated",
-        "central": 36.218704653,
-        "low": 23.8072700397,
-        "high": 47.4610411641
+        "source": "measured (bridge + weekday)",
+        "low": 23.1974003323,
+        "central": 29.8550264977,
+        "high": 36.5126526631,
+        "bridge": 36.218704653,
+        "weekday": 26.7252231008,
+        "rate_sd": 5.1947769705,
+        "agreement_p": 0.3902831575,
+        "methods agree": true,
+        "next_day_share": 0.2854020734,
+        "non_own_share": 0.0313040689
       },
       "SPAIN": {
         "region": "Western Europe",
-        "source": "estimated",
-        "central": 13.3410454414,
-        "low": 9.1085042346,
-        "high": 17.2284741113
+        "source": "measured (bridge + weekday)",
+        "low": 9.4593095913,
+        "central": 12.8919844651,
+        "high": 16.324659339,
+        "bridge": 13.3410454414,
+        "weekday": 12.13681033,
+        "rate_sd": 2.6784292087,
+        "agreement_p": 0.827882393,
+        "methods agree": true,
+        "next_day_share": 0.2633334132,
+        "non_own_share": 0.1733448512
       },
       "SWEDEN": {
         "region": "Western Europe",
         "source": "region median",
-        "central": 30.0926253022,
-        "low": 20.5856248392,
-        "high": 39.8506661241
+        "low": 23.846112076,
+        "central": 30.3681630535,
+        "high": 36.8902140311,
+        "bridge": null,
+        "weekday": null,
+        "rate_sd": null,
+        "agreement_p": null,
+        "methods agree": null,
+        "next_day_share": 0.0,
+        "non_own_share": 0.1335362034
       },
       "SWITZERLAND": {
         "region": "Western Europe",
-        "source": "estimated",
-        "central": 11.1089356407,
-        "low": 6.6622308881,
-        "high": 17.3196512823
+        "source": "measured (bridge + weekday)",
+        "low": 8.1896589458,
+        "central": 12.5467039036,
+        "high": 16.9037488613,
+        "bridge": 11.1089356407,
+        "weekday": 14.6444517968,
+        "rate_sd": 3.3996917586,
+        "agreement_p": 0.6094658532,
+        "methods agree": true,
+        "next_day_share": 9.83072239e-17,
+        "non_own_share": 0.2658323303
       },
       "TURKEY": {
         "region": "Eastern Europe & Turkey",
-        "source": "estimated",
-        "central": 7.2496141189,
-        "low": 5.587417919,
-        "high": 9.6209497534
+        "source": "measured (bridge + weekday)",
+        "low": 5.6117682553,
+        "central": 7.4870315227,
+        "high": 9.3622947901,
+        "bridge": 7.2496141189,
+        "weekday": 8.1347942096,
+        "rate_sd": 1.4632204022,
+        "agreement_p": 0.7886899622,
+        "methods agree": true,
+        "next_day_share": 0.3039561673,
+        "non_own_share": 0.0780363333
       },
       "UNITED KINGDOM": {
         "region": "Western Europe",
-        "source": "estimated",
-        "central": 60.3810854484,
-        "low": 47.8474666158,
-        "high": 73.9981282789
+        "source": "measured (bridge + weekday)",
+        "low": 47.5031759083,
+        "central": 57.3113149099,
+        "high": 67.1194539115,
+        "bridge": 60.3810854484,
+        "weekday": 53.8469054087,
+        "rate_sd": 7.6530422921,
+        "agreement_p": 0.6700193095,
+        "methods agree": true,
+        "next_day_share": 0.3097581924,
+        "non_own_share": 0.1262745922
       },
       "UNITED STATES OF AMERICA": {
         "region": "Americas",
-        "source": "estimated",
-        "central": 52.9610587804,
-        "low": 26.0425747258,
-        "high": 82.7185007603
+        "source": "measured (bridge + weekday)",
+        "low": 33.5998937512,
+        "central": 47.5084307722,
+        "high": 61.4169677932,
+        "bridge": 52.9610587804,
+        "weekday": 45.3743884947,
+        "rate_sd": 10.852478949,
+        "agreement_p": 0.7532760987,
+        "methods agree": true,
+        "next_day_share": 0.2773344362,
+        "non_own_share": 0.141435628
       },
       "UZBEKISTAN": {
         "region": "Russia & CIS",
-        "source": "estimated",
-        "central": 5.9971829925,
-        "low": 4.0279019565,
-        "high": 8.4305844969
+        "source": "measured (bridge + weekday)",
+        "low": 1.760198241,
+        "central": 4.3190972244,
+        "high": 6.8779962079,
+        "bridge": 5.9971829925,
+        "weekday": 1.9434216532,
+        "rate_sd": 1.9966440258,
+        "agreement_p": 0.1829018167,
+        "methods agree": true,
+        "next_day_share": 0.0968576496,
+        "non_own_share": 0.0296776356
+      }
+    },
+    "season": {
+      "Nov-Mar": {
+        "multiplier": 1.2429830093,
+        "low": 0.90014105,
+        "high": 1.498974155,
+        "weeks": 48
+      },
+      "Apr-May": {
+        "multiplier": 1.2216060351,
+        "low": 0.8590252382,
+        "high": 1.6640305921,
+        "weeks": 28
+      },
+      "Jun-Aug": {
+        "multiplier": 0.4257894872,
+        "low": 0.2092112653,
+        "high": 0.6693041629,
+        "weeks": 32
+      },
+      "Sep-Oct": {
+        "multiplier": 1.0429338464,
+        "low": 0.7014421584,
+        "high": 1.4134367059,
+        "weeks": 20
       }
     },
     "route_events": {
-      "events": 45,
-      "launches": 32,
-      "exits": 13,
-      "countries": 17,
+      "events": 107,
+      "launches": 49,
+      "exits": 51,
+      "countries": 23,
       "measured": [
-        -3.1771728478608763,
-        -25.45933623870224,
-        12.799036967881653
+        9.450655073055023,
+        5.765543144701309,
+        16.571660270280848
       ],
-      "simulator": {
-        "low": 6.141082428597352,
-        "central": 9.392228485506056,
-        "high": 12.81061111467352
+      "rate table (same weights)": {
+        "low": 7.596373059103454,
+        "central": 10.473819823314031,
+        "high": 13.852759295001187
+      },
+      "bridge (same weights)": 10.538895883186166,
+      "weekday (same weights)": 10.463370094004397,
+      "by kind": {
+        "exit": [
+          12.326256146665239,
+          7.138417042142735,
+          25.43299074593757
+        ],
+        "launch": [
+          5.170321104800946,
+          1.201044334079299,
+          12.810118305491056
+        ]
+      },
+      "placebo": {
+        "+26 weeks": 6.554281036491747,
+        "-26 weeks": 5.362312046886999
       }
     }
   },
   "guest_engine": {
     "United Kingdom +100 arrivals/day": {
-      "guest nights, model re-run": 95341.9594125776,
-      "guest nights, fixed rates": 98499.2105013193,
-      "difference %": 3.3115022055
+      "guest nights, model re-run": 95919.6412253905,
+      "guest nights, fixed rates": 98228.8689808948,
+      "difference %": 2.4074607932
     },
     "Saudi Arabia -300 arrivals/day": {
-      "guest nights, model re-run": -161344.5317470504,
-      "guest nights, fixed rates": -159670.634422294,
-      "difference %": -1.0374676518
+      "guest nights, model re-run": -160557.8552957503,
+      "guest nights, fixed rates": -159947.0946804177,
+      "difference %": -0.3803990868
     },
     "China +400 arrivals/day": {
-      "guest nights, model re-run": 183392.8112640165,
-      "guest nights, fixed rates": 181434.7165524596,
-      "difference %": -1.0677052705
+      "guest nights, model re-run": 179171.5477711451,
+      "guest nights, fixed rates": 182778.8787920901,
+      "difference %": 2.013339208
     },
     "India +50 arrivals/day": {
-      "guest nights, model re-run": 35462.709920538,
-      "guest nights, fixed rates": 34606.1559912073,
-      "difference %": -2.4153651293
+      "guest nights, model re-run": 32068.2024405942,
+      "guest nights, fixed rates": 34344.1193314005,
+      "difference %": 7.0971140182
     }
   },
   "uncertainty": {
     "hotel arrivals, all guests / week": {
       "periods": 29,
       "inside band %": 89.6551724138,
-      "band \u00b1 %": 13.4637318093
+      "band \u00b1 %": 12.4081260525
     },
     "hotel arrivals, all guests / month": {
       "periods": 7,
-      "inside band %": 85.7142857143,
-      "band \u00b1 %": 11.3289740582
+      "inside band %": 100.0,
+      "band \u00b1 %": 9.5954045046
     },
     "hotel arrivals, international / week": {
       "periods": 29,
-      "inside band %": 72.4137931034,
-      "band \u00b1 %": 15.4588460454
+      "inside band %": 79.3103448276,
+      "band \u00b1 %": 14.7494457123
     },
     "hotel arrivals, international / month": {
       "periods": 7,
       "inside band %": 85.7142857143,
-      "band \u00b1 %": 13.3141980991
+      "band \u00b1 %": 12.5451211423
     },
     "hotel arrivals, domestic / week": {
       "periods": 29,
-      "inside band %": 82.7586206897,
-      "band \u00b1 %": 20.6556214633
+      "inside band %": 96.5517241379,
+      "band \u00b1 %": 19.4233809343
     },
     "hotel arrivals, domestic / month": {
       "periods": 7,
       "inside band %": 85.7142857143,
-      "band \u00b1 %": 18.2264147877
+      "band \u00b1 %": 15.4185538194
     },
     "hotel arrivals, Western Europe / week": {
       "periods": 29,
-      "inside band %": 65.5172413793,
-      "band \u00b1 %": 20.2853346244
+      "inside band %": 93.1034482759,
+      "band \u00b1 %": 25.3810732758
     },
     "hotel arrivals, Western Europe / month": {
       "periods": 7,
-      "inside band %": 28.5714285714,
-      "band \u00b1 %": 16.0460485012
+      "inside band %": 100.0,
+      "band \u00b1 %": 21.4871267617
     },
     "hotel arrivals, South Asia / week": {
       "periods": 29,
       "inside band %": 93.1034482759,
-      "band \u00b1 %": 43.5928664892
+      "band \u00b1 %": 43.4474667437
     },
     "hotel arrivals, South Asia / month": {
       "periods": 7,
       "inside band %": 100.0,
-      "band \u00b1 %": 42.7481383953
+      "band \u00b1 %": 41.8110763145
     },
     "flight P2P, all routes / week": {
       "periods": 29,

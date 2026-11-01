@@ -1,3 +1,5 @@
+> **Superseded on 1 Nov 2026.** The numbers and claims below describe the state on 13 Oct 2026. Several were corrected or replaced by the revision of 1 Nov 2026 (honest single-origin hotel evaluation, baselines for every model, combined conversion rates, measured seasonality and substitution). Use `SOLUTION.md` and `Outputs/model_report.md` instead.
+
 # Model Performance Report
 
 Oct 13, 2026 · @Islam
