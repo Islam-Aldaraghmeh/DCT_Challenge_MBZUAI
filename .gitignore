@@ -1,9 +1,36 @@
-Archive/
-__pycache__/
-.venv/
+# =====================================================================
+# Confidential challenge data - never commit, in any form
+# =====================================================================
+# the raw files (xlsx + data dictionary)
+Old_Repo/Data/
+New_Repo/data/raw/
+# model stores and caches: they hold the data in pickled form (and are large and Python-version specific)
+Old_Repo/Models/
+New_Repo/Models/
+New_Repo/cache/
+# prediction files carry the test inputs (arrivals, same-day guests, seats, actual P2P)
+Old_Repo/Outputs/*.csv
 
+# =====================================================================
+# Private working documents
+# =====================================================================
 New_Repo/CLAUDE.md
 New_Repo/rough_plan.md
-
-Old_Repo/SOLUTION_REVIEW_SHEET.md
 Old_Repo/SOLUTION.md
+Old_Repo/SOLUTION_REVIEW_SHEET.md
+
+# =====================================================================
+# Old research and experiments (outside both repos' code)
+# =====================================================================
+Archive/
+
+# =====================================================================
+# Python, notebooks, editors, OS
+# =====================================================================
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+# Excel lock files
+~$*
+.DS_Store
