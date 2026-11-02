@@ -1,0 +1,17 @@
+# rebuilt from the code; large and Python-version specific
+cache/
+
+# Python and notebook leftovers
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Excel lock files
+~$*
+
+# macOS
+.DS_Store
+
+# The challenge data is confidential. It is ignored so it can never be pushed to a remote by accident.
+# Delete these two lines only if this repo stays on this machine.
+data/raw/
