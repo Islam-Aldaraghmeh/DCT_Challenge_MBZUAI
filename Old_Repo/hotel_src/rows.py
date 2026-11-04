@@ -9,7 +9,7 @@ describe day d. Every day of the horizon gets a row (hotels have no
 import numpy as np
 import pandas as pd
 
-from flight_src.utils import Calendar
+from Old_Repo.flight_src.utils import Calendar
 
 
 class HotelRowBuilder:

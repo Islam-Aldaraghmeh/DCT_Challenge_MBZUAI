@@ -32,7 +32,7 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
 
-from flight_src.utils import wape
+from Old_Repo.flight_src.utils import wape
 
 
 DEFAULT_PARAMS = dict(

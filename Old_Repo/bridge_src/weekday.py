@@ -19,8 +19,8 @@ The rate is marginal (per extra passenger) and measured on data up to `end` only
 import numpy as np
 import pandas as pd
 
-from bridge_src.aggregate import region_of
-from bridge_src.signals import country_daily_p2p, nationality_country_map
+from Old_Repo.bridge_src.aggregate import region_of
+from Old_Repo.bridge_src.signals import country_daily_p2p, nationality_country_map
 
 START = "2023-02-01"            # daily flights start 2023-01-01; the first centred window needs 6 weeks
 SEASONS = {"Nov-Mar": (11, 12, 1, 2, 3), "Apr-May": (4, 5), "Jun-Aug": (6, 7, 8), "Sep-Oct": (9, 10)}

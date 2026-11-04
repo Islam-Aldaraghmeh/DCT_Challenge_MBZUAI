@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor
 
-from flight_src.utils import Calendar, wape
+from Old_Repo.flight_src.utils import Calendar, wape
 
 PARAMS = dict(max_iter=500, learning_rate=0.04, max_leaf_nodes=31,
               min_samples_leaf=100, l2_regularization=1.0)

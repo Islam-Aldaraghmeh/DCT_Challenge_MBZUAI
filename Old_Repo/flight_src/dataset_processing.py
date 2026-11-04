@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from flight_src.utils import ROUTE_COLS
+from Old_Repo.flight_src.utils import ROUTE_COLS
 
 
 def load_data(root_path, dataset=None):

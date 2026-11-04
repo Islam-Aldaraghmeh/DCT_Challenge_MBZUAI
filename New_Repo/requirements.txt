@@ -1,0 +1,11 @@
+# Python 3.14.3 (the project's .venv). Exact versions every cache in cache/ was built with.
+# The trained models are scikit-learn objects saved with joblib: they only load with the SAME scikit-learn
+# version. After changing any version here, rebuild the caches with force=True (stage 1 -> 4).
+numpy==2.5.3
+pandas==3.0.6
+scipy==1.18.1
+scikit-learn==1.9.1
+joblib==1.6.0
+openpyxl==3.1.5          # pandas.read_excel (stage 1)
+matplotlib==3.11.2       # plots in the probe files and the notebook
+ipykernel==7.4.0         # the notebook kernel

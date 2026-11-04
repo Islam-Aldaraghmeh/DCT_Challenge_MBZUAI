@@ -26,8 +26,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-import model_store as store
-from model_store import (BRIDGE_REFITS, DEPARTURE_SEEDS, FLIGHT_TEST_HORIZON, FLIGHT_TEST_TRAIN_END, FLIGHT_VAL_END,
+import Old_Repo.model_store as store
+from Old_Repo.model_store import (BRIDGE_REFITS, DEPARTURE_SEEDS, FLIGHT_TEST_HORIZON, FLIGHT_TEST_TRAIN_END, FLIGHT_VAL_END,
                          FLIGHT_VAL_TRAIN_END, ROOT, SIMULATOR_HORIZON, artifact, load)
 
 warnings.filterwarnings("ignore")
@@ -68,7 +68,7 @@ def wape(pred, true):
 @artifact("eval/flight_validation", "backtest/flight scored: a forecast every week Jan - Sep 2025",
           depends_on=["backtest/flight"])
 def _flight_validation():
-    from flight_src.reporting import accuracy_by_level, horizon_curve, weekly_error_band
+    from Old_Repo.flight_src.reporting import accuracy_by_level, horizon_curve, weekly_error_band
     val = load("backtest/flight")
     curve, span = horizon_curve(val, FLIGHT_VAL_TRAIN_END, FLIGHT_TEST_HORIZON)
     curve.index = [f"{d}-{d + 29} days" for d in curve.index]
@@ -80,7 +80,7 @@ def _flight_validation():
 @artifact("eval/flight_test", "flight/p2p_test: one forecast made 1 Oct 2025 for every scheduled flight to 28 Feb 2026",
           depends_on=["flight/p2p_test", "data/flight_grid", "eval/flight_validation"])
 def _flight_test():
-    from flight_src.reporting import (accuracy_by_level, confidence_summary, error_sources, export_table, forecast_rows,
+    from Old_Repo.flight_src.reporting import (accuracy_by_level, confidence_summary, error_sources, export_table, forecast_rows,
                                       keep_routes)
     grid, p = load("data/flight_grid"), load("flight/p2p_test")
     start = FLIGHT_TEST_TRAIN_END + pd.Timedelta(days=1)
@@ -100,7 +100,7 @@ def _flight_test():
 @artifact("eval/hotel_departure", "departure-rate model vs the team's benchmark, refitted for 4 validation windows",
           depends_on=["data/hotel_train"])
 def _hotel_departure():
-    from hotel_src.departure import EnsembleDepartureModel, HotelArrays, benchmark_rates, evaluate
+    from Old_Repo.hotel_src.departure import EnsembleDepartureModel, HotelArrays, benchmark_rates, evaluate
     arr = HotelArrays(load("data/hotel_train"))
     rows = {}
     for window, (train_end, first, last, how) in HOTEL_WINDOWS.items():
@@ -117,7 +117,7 @@ def _hotel_departure():
 @artifact("eval/hotel_single_origin", "departure-rate model the way the deliverable works: ONE 212-day forecast from each of 6 "
           "origins (model refitted before each) vs the team's benchmark", depends_on=["data/hotel_train"])
 def _hotel_single_origin():
-    from hotel_src.departure import EnsembleDepartureModel, HotelArrays, benchmark_rates, evaluate_single
+    from Old_Repo.hotel_src.departure import EnsembleDepartureModel, HotelArrays, benchmark_rates, evaluate_single
     arr = HotelArrays(load("data/hotel_train"))
     rows, monthly = {}, {}
     for origin in HOTEL_SINGLE_ORIGINS:
@@ -137,8 +137,8 @@ def _hotel_single_origin():
           "naive, and the reconciled forecast the simulator uses, vs the arrivals published in the test files",
           depends_on=["hotel/full_international", "hotel/full_domestic", "hotel/departure", "data/hotel_train", "data/hotel_test"])
 def _hotel_full():
-    from hotel_src.evaluate import forecast
-    from hotel_src.reconcile import reconcile, seasonal_naive
+    from Old_Repo.hotel_src.evaluate import forecast
+    from Old_Repo.hotel_src.reconcile import reconcile, seasonal_naive
     from Archive.simulator.engine import HotelEngine
     hotel, test = load("data/hotel_train"), load("data/hotel_test")
     start = hotel["date"].max() + pd.Timedelta(days=1)
@@ -197,7 +197,7 @@ def _bridge_test():
                                "leave-one-refit-out", depends_on=["bridge/table"])
 def _bridge_folds():
     from scipy.optimize import lsq_linear
-    from bridge_src.model import OWN, FlightHotelBridge
+    from Old_Repo.bridge_src.model import OWN, FlightHotelBridge
     t = load("bridge/table")
     t = t[t["series"] != "DOMESTIC"].copy()
     t["fold"] = np.searchsorted(np.array([pd.Timestamp(r) for r in BRIDGE_REFITS[1:]], dtype="datetime64[ns]"),
@@ -223,7 +223,7 @@ def _bridge_folds():
 @artifact("eval/route_events", "real route launches / exits at country level: the own-nationality hotel response vs the rate table, "
           "with the +-26-week placebo", depends_on=["data/flight_grid", "data/hotel_train", "data/hotel_test", "bridge/rates"])
 def _route_events():
-    from bridge_src.events import country_events, frames, implied_rate, pooled_rate, shifted
+    from Old_Repo.bridge_src.events import country_events, frames, implied_rate, pooled_rate, shifted
     hotel = pd.concat([load("data/hotel_train"), load("data/hotel_test")], ignore_index=True)
     fr = frames(load("data/flight_grid"), hotel[hotel["observed"] == 1])
     ev, rates = country_events(fr), load("bridge/rates")
@@ -298,7 +298,7 @@ def _uncertainty():
 
 def write_outputs():
     """The test-period predictions, rewritten only when the model behind them is newer."""
-    from hotel_src.departure import forecast_test
+    from Old_Repo.hotel_src.departure import forecast_test
     OUT.mkdir(exist_ok=True)
     outputs = {
         "hotel_test_predictions.csv": ("hotel/departure", lambda: forecast_test(load("hotel/departure"), load("data/hotel_train"), load("data/hotel_test"))),

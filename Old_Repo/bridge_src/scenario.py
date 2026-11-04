@@ -11,7 +11,7 @@ The hotel side (conversion rates, guests) lives in Archive/simulator (simulation
 import numpy as np
 import pandas as pd
 
-from flight_src.reporting import route_ids
+from Old_Repo.flight_src.reporting import route_ids
 
 SEAT_COLS = ["Total Seats", "Business Class Seat Capacity", "Economy Class Seat Capacity",
              "First Class Seat Capacity"]

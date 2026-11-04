@@ -188,13 +188,13 @@ def hotel_train_end():
 
 @artifact("data/flight_grid", "daily grid of every route (country | city | airline), flight_data.xlsx")
 def _flight_grid():
-    from flight_src.dataset_processing import build_flight_grid, load_data
+    from Old_Repo.flight_src.dataset_processing import build_flight_grid, load_data
     return build_flight_grid(load_data(DATA_DIR, "flight"))
 
 
 @artifact("data/flight_raw", "flight_data.xlsx as given (every column), for the API's flight tables")
 def _flight_raw():
-    from flight_src.dataset_processing import load_data
+    from Old_Repo.flight_src.dataset_processing import load_data
     raw = load_data(DATA_DIR, "flight")
     raw["Date"] = pd.to_datetime(raw["Date"])
     return raw
@@ -202,14 +202,14 @@ def _flight_raw():
 
 @artifact("data/hotel_train", "daily hotel grid per nationality + DOMESTIC, to 31 Jul 2025 (train files)")
 def _hotel_train():
-    from hotel_src.data import load_hotel
+    from Old_Repo.hotel_src.data import load_hotel
     return pd.concat([load_hotel(DATA_DIR / "data international_train.xlsx"),
                       load_hotel(DATA_DIR / "data domestic_train.xlsx")], ignore_index=True)
 
 
 @artifact("data/hotel_test", "hotel test period: arrivals and same-day guests (no guests), Aug 2025 - Feb 2026")
 def _hotel_test():
-    from hotel_src.departure import load_test_file
+    from Old_Repo.hotel_src.departure import load_test_file
     files = [DATA_DIR / "data international_test.xlsx", DATA_DIR / "data domestic_test.xlsx"]
     missing = [f.name for f in files if not f.exists()]
     if missing:
@@ -224,7 +224,7 @@ def _hotel_test():
 @artifact("hotel/departure", "departure-rate model (3 seeds): guests from known arrivals - the test submission",
           depends_on=["data/hotel_train"])
 def _departure():
-    from hotel_src.departure import EnsembleDepartureModel, HotelArrays
+    from Old_Repo.hotel_src.departure import EnsembleDepartureModel, HotelArrays
     hotel = load("data/hotel_train")
     return EnsembleDepartureModel(DEPARTURE_SEEDS).fit(HotelArrays(hotel), hotel["date"].max())
 
@@ -234,8 +234,8 @@ def _segment(hotel, segment):
 
 
 def _fit_hotel_full(grid, end):
-    from hotel_src.model import HotelGBM
-    from hotel_src.rows import HotelRowBuilder
+    from Old_Repo.hotel_src.model import HotelGBM
+    from Old_Repo.hotel_src.rows import HotelRowBuilder
     grid = grid[grid["date"] <= end]
     builder = HotelRowBuilder(horizon=SIMULATOR_HORIZON).fit_codes(grid)
     model = HotelGBM(builder.feature_names()).fit(builder.build(grid, grid["date"].min(), end, stride=14, max_target_date=end))
@@ -266,7 +266,7 @@ def _hotel_full_domestic():
 @artifact("flight/p2p_test", "flight P2P model, regular routes, trained to 30 Sep 2025 - the flight test deliverable",
           depends_on=["data/flight_grid"])
 def _flight_test():
-    from flight_src.reporting import fit_flight_model, keep_routes, select_routes
+    from Old_Repo.flight_src.reporting import fit_flight_model, keep_routes, select_routes
     grid = load("data/flight_grid")
     routes, _ = select_routes(grid, FLIGHT_TEST_TRAIN_END)
     model, processor, builder, _ = fit_flight_model(keep_routes(grid, routes), FLIGHT_TEST_TRAIN_END,
@@ -277,7 +277,7 @@ def _flight_test():
 @artifact("flight/p2p_simulator", "flight P2P model, all routes, trained to the hotel data's end (31 Jul 2025) - the simulator's",
           depends_on=["data/flight_grid", "data/hotel_train"])
 def _flight_simulator():
-    from flight_src.reporting import fit_flight_model
+    from Old_Repo.flight_src.reporting import fit_flight_model
     return fit_flight_model(load("data/flight_grid"), hotel_train_end(), SIMULATOR_HORIZON)[:3]
 
 
@@ -288,9 +288,9 @@ def _flight_simulator():
 @artifact("bridge/table", "out-of-sample hotel errors vs own-country P2P surprise, 5 refits (Mar 2024 - Jul 2025)",
           depends_on=["data/flight_grid", "data/hotel_train"])
 def _bridge_table():
-    from bridge_src.signals import country_daily_p2p, nationality_country_map, normal_p2p
-    from hotel_src.model import HotelGBM
-    from hotel_src.rows import HotelRowBuilder
+    from Old_Repo.bridge_src.signals import country_daily_p2p, nationality_country_map, normal_p2p
+    from Old_Repo.hotel_src.model import HotelGBM
+    from Old_Repo.hotel_src.rows import HotelRowBuilder
     from Archive.simulator.engine import own_surprise
     hotel, grid = load("data/hotel_train"), load("data/flight_grid")
     intl = hotel[hotel["series"] != "DOMESTIC"]
@@ -315,7 +315,7 @@ def _bridge_table():
 @artifact("bridge/model", "bridge coefficients: extra own-nationality hotel arrivals per extra own-country P2P passenger",
           depends_on=["bridge/table"])
 def _bridge_model():
-    from bridge_src.model import OWN, FlightHotelBridge
+    from Old_Repo.bridge_src.model import OWN, FlightHotelBridge
     return FlightHotelBridge(columns=OWN).fit(load("bridge/table"))
 
 
@@ -329,14 +329,14 @@ def _bridge_draws():
           "bootstrap errors (independent of the bridge; hotel data to 31 Jul 2025)",
           depends_on=["data/flight_grid", "data/hotel_train"])
 def _bridge_weekday():
-    from bridge_src.weekday import weekday_rates
+    from Old_Repo.bridge_src.weekday import weekday_rates
     return weekday_rates(load("data/flight_grid"), load("data/hotel_train"))
 
 
 @artifact("bridge/season", "seasonal multipliers of the conversion rate (weekday barcode by season, regions where it varies)",
           depends_on=["data/flight_grid", "data/hotel_train"])
 def _bridge_season():
-    from bridge_src.weekday import seasonal_multipliers
+    from Old_Repo.bridge_src.weekday import seasonal_multipliers
     return seasonal_multipliers(load("data/flight_grid"), load("data/hotel_train"))
 
 
@@ -344,7 +344,7 @@ def _bridge_season():
           "80% range; plus the other-nationality assumption",
           depends_on=["bridge/model", "bridge/draws", "bridge/weekday", "data/hotel_train"])
 def _bridge_rates():
-    from bridge_src.rates import combine, rate_table
+    from Old_Repo.bridge_src.rates import combine, rate_table
     hotel = load("data/hotel_train")
     combined = combine(load("bridge/model"), load("bridge/draws"), load("bridge/weekday"))
     return rate_table(combined, sorted(hotel.loc[hotel["series"] != "DOMESTIC", "series"].unique()))
@@ -358,8 +358,8 @@ def _bridge_rates():
           "HotelGBM per nationality, totals reconciled with the seasonal naive",
           depends_on=["hotel/full_international", "hotel/full_domestic", "data/hotel_train"])
 def _baseline_arrivals():
-    from hotel_src.evaluate import forecast
-    from hotel_src.reconcile import reconcile
+    from Old_Repo.hotel_src.evaluate import forecast
+    from Old_Repo.hotel_src.reconcile import reconcile
     hotel = load("data/hotel_train")
     start = hotel["date"].max() + pd.Timedelta(days=1)
     out = []
@@ -378,9 +378,9 @@ def _baseline_arrivals():
           "happened: arrivals, guests, and guests from known arrivals", depends_on=["data/hotel_train"])
 def _hotel_backtest():
     import numpy as np
-    from hotel_src.departure import EnsembleDepartureModel, HotelArrays
-    from hotel_src.evaluate import forecast
-    from hotel_src.reconcile import reconcile
+    from Old_Repo.hotel_src.departure import EnsembleDepartureModel, HotelArrays
+    from Old_Repo.hotel_src.evaluate import forecast
+    from Old_Repo.hotel_src.reconcile import reconcile
     from Archive.simulator.engine import HotelEngine
     hotel = load("data/hotel_train")
     end = hotel["date"].max()
@@ -412,7 +412,7 @@ def _hotel_backtest():
 @artifact("backtest/flight", "flight model trained to 31 Dec 2024, a forecast every week Jan - Sep 2025, vs what flew",
           depends_on=["data/flight_grid"])
 def _flight_backtest():
-    from flight_src.reporting import fit_flight_model, forecast_rows, keep_routes, select_routes
+    from Old_Repo.flight_src.reporting import fit_flight_model, forecast_rows, keep_routes, select_routes
     grid = load("data/flight_grid")
     routes, _ = select_routes(grid, FLIGHT_VAL_TRAIN_END)
     model, processor, builder, data = fit_flight_model(keep_routes(grid, routes), FLIGHT_VAL_TRAIN_END, FLIGHT_TEST_HORIZON,

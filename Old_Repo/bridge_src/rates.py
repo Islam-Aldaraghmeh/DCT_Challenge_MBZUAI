@@ -31,8 +31,8 @@ import numpy as np
 import pandas as pd
 from scipy.stats import chi2
 
-from bridge_src.aggregate import region_of
-from flight_src.utils import to_hotel_nationality
+from Old_Repo.bridge_src.aggregate import region_of
+from Old_Repo.flight_src.utils import to_hotel_nationality
 
 MIX_PATH = Path(__file__).parents[1] / "attributes" / "passenger_mix_un2024.csv"
 OTHER_RATE = (0.0, 0.096, 0.224)       # hotel arrivals per non-own passenger: low, central, high

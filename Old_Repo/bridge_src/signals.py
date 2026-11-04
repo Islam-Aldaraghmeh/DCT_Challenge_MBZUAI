@@ -14,7 +14,7 @@ bridge's rates are checked against the weekday barcode and real route events (br
 """
 import pandas as pd
 
-from flight_src.utils import to_hotel_nationality
+from Old_Repo.flight_src.utils import to_hotel_nationality
 
 
 def country_daily_p2p(flight_grid):

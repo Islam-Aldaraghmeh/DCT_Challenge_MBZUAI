@@ -151,7 +151,7 @@ def airline_country_average(rows, flights, cutoff):
     return ratio * rows["seats"]
 
 
-def new_route_forecasts(anchored=False, force=False):
+def new_route_forecasts(force=False):
     """For each cutoff: train on every route up to the cutoff, then forecast each route launched in the next
     6 months from its launch day, for its first 90 days. One row per forecast route-day."""
     def build():
@@ -162,9 +162,8 @@ def new_route_forecasts(anchored=False, force=False):
             until = NEW_ROUTE_CUTOFFS[i + 1] if i + 1 < len(NEW_ROUTE_CUTOFFS) else flights["date"].max()
             batch = launches[(launches["launch"] > cutoff) & (launches["launch"] <= until)]
             print(f"cutoff {cutoff.date()}: {len(batch)} launches")
-            trained = cache.cached(f"stage2/new_routes/model_{cutoff.date()}_{'anchored' if anchored else 'direct'}",
-                                   lambda: flight_train.train_flight_model(flights, cutoff, config.SIMULATOR_HORIZON,
-                                                                           anchored=anchored))
+            trained = cache.cached(f"stage2/new_routes/model_{cutoff.date()}",
+                                   lambda: flight_train.train_flight_model(flights, cutoff, config.SIMULATOR_HORIZON))
             for _, launch in batch.iterrows():
                 end = launch["launch"] + pd.Timedelta(days=NEW_ROUTE_DAYS - 1)
                 scored = flight_train.forecast(trained, flights, [launch["launch"]], end=end, routes={launch["route"]})
@@ -173,8 +172,7 @@ def new_route_forecasts(anchored=False, force=False):
                 scored["kind"] = launch["kind"]
                 pieces.append(scored)
         return pd.concat(pieces, ignore_index=True)
-    name = f"stage2/eval_new_routes_{'anchored' if anchored else 'direct'}"
-    return cache.cached(name, build, force=force)
+    return cache.cached("stage2/eval_new_routes", build, force=force)
 
 
 def new_route_scores(scored, days=NEW_ROUTE_DAYS):

@@ -4,7 +4,7 @@ Error analysis on scored rows (rows + prediction columns).
 import numpy as np
 import pandas as pd
 
-from flight_src.utils import wape
+from Old_Repo.flight_src.utils import wape
 
 
 def _summary(g, pred_col):

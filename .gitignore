@@ -14,6 +14,8 @@ Old_Repo/Outputs/*.csv
 # =====================================================================
 # Private working documents
 # =====================================================================
+# competition documents (classified confidential by the organisers)
+/*.pdf
 New_Repo/CLAUDE.md
 New_Repo/rough_plan.md
 Old_Repo/SOLUTION.md

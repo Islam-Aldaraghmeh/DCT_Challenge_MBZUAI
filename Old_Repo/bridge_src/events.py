@@ -17,8 +17,8 @@ that exists. That they agree (9.6 vs 10.5 per 100, pooled) says the two are clos
 import numpy as np
 import pandas as pd
 
-from flight_src.reporting import route_ids
-from flight_src.utils import to_hotel_nationality
+from Old_Repo.flight_src.reporting import route_ids
+from Old_Repo.flight_src.utils import to_hotel_nationality
 
 START, END = pd.Timestamp("2023-03-01"), pd.Timestamp("2026-01-01")      # event dates
 WINDOW, GAP, MIN_P2P, MERGE = 56, 60, 20, 14

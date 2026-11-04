@@ -44,6 +44,8 @@ FLIGHT_DAILY_START = pd.Timestamp("2023-01-01")
 HOTEL_TRAIN_END = pd.Timestamp("2025-07-31")
 
 # The simulator forecasts from the day after HOTEL_TRAIN_END to the end of the flight data (Aug 2025 - Feb 2026).
+# 213 days reach 1 Mar 2026, one day past the data: the Forecaster cuts its window at the last flight day
+# (Forecaster.forecast_days). Kept at 213 because every cached model is named by it.
 SIMULATOR_HORIZON = 213
 
 # Flight model evaluation

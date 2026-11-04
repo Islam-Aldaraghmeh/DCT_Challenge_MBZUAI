@@ -14,7 +14,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from flight_src.utils import (
+from Old_Repo.flight_src.utils import (
     AIRLINE_TYPES,
     CITY_ATTRIBUTE_COLS,
     COUNTRY_ATTRIBUTE_COLS,

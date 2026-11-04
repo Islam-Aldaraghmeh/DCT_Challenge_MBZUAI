@@ -9,7 +9,7 @@ One row per (day, nationality), from:
     overnight   guests carried in that night: real during training, the model's own figure in a forecast
     series      column numbers of the nationality of each row
 
-Features (in this order; the order is kept from the reference so the trees come out the same):
+Features (in this order; the reference's order, so its trees can be reproduced without d_f1):
     nationality                    the series' column number (categorical)
     log_overnight                  log(1 + guests carried in): the size of the house
     days_ahead                     days since the forecast start
@@ -23,6 +23,11 @@ Features (in this order; the order is kept from the reference so the trees come 
     weekday_rate_before_start      the nationality's departure rate on this weekday over the 8 weeks before
                                    the forecast start (known when the forecast is made)
     calendar                       d_eid_adha, d_eid_fitr, d_ramadan, dow, doy, in_ramadan, month
+    d_f1                           days to the nearest Abu Dhabi Grand Prix race day (+-10). Added after the
+                                   reference: on 6 past 212-day forecasts it cut the total-guests error 3.04 -> 2.99
+                                   and the bias +0.45% -> +0.22%; in the 2024 race week, total guests 7.2 -> 6.2
+                                   and 7.7 -> 5.5 (forecasts from 1 Aug and 1 Nov 2024). The arrivals model does
+                                   not use it: there the gain was within noise.
 
 Why "who arrived when": a guest who checked in yesterday rarely leaves today; one who came 5 days ago often
 does. The shares tell the model how fresh the house is.
@@ -30,7 +35,8 @@ does. The shares tell the model how fresh the house is.
 import numpy as np
 import pandas as pd
 
-CALENDAR_COLUMNS = ["d_eid_adha", "d_eid_fitr", "d_ramadan", "dow", "doy", "in_ramadan", "month"]
+# the reference's columns (in its order), then the Abu Dhabi F1 race (added 3 Nov 2026: fans leave on the Monday)
+CALENDAR_COLUMNS = ["d_eid_adha", "d_eid_fitr", "d_ramadan", "dow", "doy", "in_ramadan", "month", "d_f1"]
 
 
 def feature_names():

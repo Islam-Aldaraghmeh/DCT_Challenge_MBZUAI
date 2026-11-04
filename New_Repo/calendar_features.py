@@ -9,6 +9,8 @@ Calendar features for any list of dates. Used by the flight model (stage 2) and 
         d_eid_adha    signed days to the nearest Eid al-Adha, capped at +-30
         d_ramadan     signed days to the nearest start of Ramadan, capped at +-45
         in_ramadan    1 inside Ramadan (from its first day up to the day before Eid al-Fitr), else 0
+        d_f1          signed days to the nearest Abu Dhabi Grand Prix race day (the F1 season finale at Yas
+                      Marina), capped at +-10. Used only by the models that list it.
 
 The Islamic dates follow the Abu Dhabi announcements. Dates from 2026 on are astronomical estimates and can
 move by one day with the moon sighting. The data runs 2022 - Feb 2026, so 2022-2027 covers it.
@@ -20,8 +22,13 @@ RAMADAN_START = pd.to_datetime(["2022-04-02", "2023-03-23", "2024-03-11", "2025-
 EID_AL_FITR = pd.to_datetime(["2022-05-02", "2023-04-21", "2024-04-10", "2025-03-30", "2026-03-20", "2027-03-10"])
 EID_AL_ADHA = pd.to_datetime(["2022-07-09", "2023-06-28", "2024-06-16", "2025-06-06", "2026-05-27", "2027-05-17"])
 
+# Abu Dhabi Grand Prix race days (Sunday; the F1 season's last race). In the hotel data, fans check in from the
+# Tuesday before, almost nobody checks in on the race weekend, and departures double or triple on the Monday after.
+F1_RACE_DAYS = pd.to_datetime(["2021-12-12", "2022-11-20", "2023-11-26", "2024-12-08", "2025-12-07", "2026-12-06"])
+
 EID_CAP = 30            # beyond a month away, Eid no longer matters for travel
 RAMADAN_CAP = 45        # Ramadan effects start building about six weeks before
+F1_CAP = 10             # the race week's effect is visible from 6 days before to 2 days after
 
 
 def signed_days_to_nearest(dates, events, cap):
@@ -67,5 +74,6 @@ def calendar_features(dates):
     table["d_eid_adha"] = signed_days_to_nearest(unique_dates, EID_AL_ADHA, EID_CAP)
     table["d_ramadan"] = signed_days_to_nearest(unique_dates, RAMADAN_START, RAMADAN_CAP)
     table["in_ramadan"] = is_in_ramadan(unique_dates)
+    table["d_f1"] = signed_days_to_nearest(unique_dates, F1_RACE_DAYS, F1_CAP)
 
     return table.reindex(pd.DatetimeIndex(dates))           # back to the requested dates, in their order

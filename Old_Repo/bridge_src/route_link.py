@@ -4,7 +4,7 @@ Length of stay by region: guest nights per arrival, used for nationalities the h
 """
 import pandas as pd
 
-from bridge_src.aggregate import region_of
+from Old_Repo.bridge_src.aggregate import region_of
 
 
 def length_of_stay(hotel_grid, months=12):

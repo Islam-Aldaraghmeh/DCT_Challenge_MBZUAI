@@ -4,10 +4,10 @@ Scoring, backtesting and forecasting for the hotel models.
 import numpy as np
 import pandas as pd
 
-from flight_src.utils import wape
-from hotel_src.data import extend_grid
-from hotel_src.model import HotelGBM, rollout
-from hotel_src.rows import HotelRowBuilder
+from Old_Repo.flight_src.utils import wape
+from Old_Repo.hotel_src.data import extend_grid
+from Old_Repo.hotel_src.model import HotelGBM, rollout
+from Old_Repo.hotel_src.rows import HotelRowBuilder
 
 
 def naive_inputs(rows):

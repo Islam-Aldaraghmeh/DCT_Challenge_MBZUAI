@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flights to Hotels Simulator: Architecture Description</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 10.5pt; line-height: 1.42; color: #111; max-width: 190mm; margin: 0 auto; }
+  h1 { font-size: 22pt; margin: 0 0 4pt 0; }
+  h2 { font-size: 15pt; margin: 22pt 0 6pt 0; border-bottom: 2px solid #333; padding-bottom: 2pt; break-after: avoid; }
+  h3 { font-size: 12pt; margin: 14pt 0 4pt 0; break-after: avoid; }
+  p { margin: 5pt 0; }
+  .sub { color: #555; font-size: 10pt; }
+  .box { border: 1px solid #999; background: #f6f6f6; padding: 7pt 10pt; margin: 8pt 0; break-inside: avoid; }
+  .built { color: #146c2e; font-weight: bold; }
+  .planned { color: #8a4b00; font-weight: bold; }
+  .tested { color: #1f4fa3; font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; margin: 6pt 0 8pt 0; font-size: 9.5pt; break-inside: avoid; }
+  th, td { border: 1px solid #bbb; padding: 3pt 5pt; vertical-align: top; text-align: left; }
+  th { background: #e9e9e9; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  .diagram { margin: 8pt 0 10pt 0; break-inside: avoid; }
+  .diagram .mermaid { display: flex; justify-content: center; }
+  .diagram svg { max-width: 100%; height: auto; }
+  .caption { font-size: 9pt; color: #444; text-align: center; margin-top: 2pt; }
+  code { font-family: Menlo, Consolas, monospace; font-size: 9pt; background: #f0f0f0; padding: 0 2pt; }
+  pre.code { font-family: Menlo, Consolas, monospace; font-size: 8.8pt; background: #f4f4f4; border: 1px solid #ddd; padding: 6pt 8pt; white-space: pre-wrap; break-inside: avoid; }
+  ul, ol { margin: 4pt 0 4pt 18pt; padding: 0; }
+  li { margin: 2pt 0; }
+  .pb { break-before: page; }
+  .small { font-size: 9pt; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script>
+  mermaid.initialize({ startOnLoad: true, theme: "neutral", flowchart: { useMaxWidth: true, htmlLabels: true, curve: "basis" }, fontSize: 13 });
+</script>
+</head>
+<body>
+
+<h1>Flights to Hotels Simulator: Architecture Description</h1>
+<p class="sub">DCT Abu Dhabi track, ATP 2026 / ChallengeON. MBZUAI Analytics team. Written 3 Nov 2026, updated 4 Nov 2026 (see section 12: what changed) from the rebuilt code base (<code>New_Repo</code>). Internal document for the poster team; every number below comes from a test we ran on the challenge data.</p>
+
+<div class="box">
+<b>The one change since the first version.</b> Hotel demand is now split into two parts: the guests who arrive on Abu Dhabi flights (<b>flight part</b> = conversion rate k × season × passengers) and <b>everything else</b> (the hotel model learns this part only). A flight scenario then moves only the flight part, by exactly k × season × the change in passengers. Why: the old "bridge" link, used the way production would use it, made hotel forecasts slightly worse, because it mixed the flight effect with shared demand (section 6.5). The split costs no accuracy, and with correct flights it cuts the UK's error by about a quarter (section 6.6).
+</div>
+
+<div class="box">
+<b>How to read this.</b> Each component is marked <span class="built">BUILT</span> (code exists, verified against the reference implementation and scored on held-out data), <span class="tested">TESTED</span> (run as an experiment on the real data and scored, not yet part of the pipeline code) or <span class="planned">PLANNED</span> (designed, not yet written). Numbers in the text are <i>WMAPE %</i> unless stated: the total miss as a share of the total actual (100 × sum |forecast − actual| / sum actual); lower is better. <i>Bias %</i> = total forecast / total actual − 1 (positive = over-forecast). A <i>baseline</i> is a simple rule the model must beat.
+</div>
+
+<h2>1. What the system does, in one paragraph</h2>
+<p>A planner changes the flight network (adds a route, cuts seats, changes flying days) and asks what happens to hotel demand in Abu Dhabi. The system answers in three linked steps. <b>(1) The flight model</b> turns a schedule into point-to-point (P2P) passengers per route and day: P2P = seats × load factor × P2P share, where the two rates are forecast by tree models. <b>(2) The flight part of hotel demand</b>: each nationality's check-ins that come from its own country's Abu Dhabi flights = k × season × passengers (spread over the landing day and the next), where k, the conversion rate, is measured from within-week timing (Tuesday flights → Tuesday check-ins), a signal shared demand cannot fake. <b>(3) The hotel models</b>: the arrivals model learns <i>everything else</i> (arrivals minus the flight part: guests via Dubai, by road, residents, other countries' flights), and the departure-rate model turns arrivals into guests in house (the competition's hotel deliverable). Forecast arrivals = the rest forecast + k × season × forecast passengers; a scenario changes only the second term. A <b>Forecaster</b> object wraps all of this behind one forecasting date, so the same code forecasts the future and replays the past for evaluation.</p>
+
+<div class="diagram">
+<pre class="mermaid">
+flowchart TB
+  subgraph IN["Inputs"]
+    F[("Flight file")]
+    H[("4 hotel files")]
+    X[("External: UN resident mix,<br/>country & city attributes")]
+  end
+  subgraph S1["Stage 1: load"]
+    FG["Flight grid<br/>250 routes × 1,155 days"]
+    HG["Hotel grid<br/>46 series × days, flows"]
+  end
+  subgraph S2["Stage 2"]
+    FM["Flight model<br/>P2P per route & day"]
+  end
+  subgraph S4["Stage 4"]
+    WB["Weekday measurement<br/>k, next-day share, season"]
+  end
+  subgraph SPLIT["Split (tested)"]
+    FP["Flight part<br/>k × season × P2P"]
+    RM["Rest model<br/>arrivals − flight part"]
+  end
+  subgraph S3["Stage 3"]
+    DM["Departure model<br/>arrivals → guests"]
+  end
+  subgraph SIM["Simulator"]
+    FC["Forecaster<br/>fit · eval · scenarios*"]
+  end
+  F --> FG --> FM
+  H --> HG
+  FG --> WB
+  HG --> WB
+  X --> FP
+  FM --> FP
+  WB --> FP
+  HG --> RM
+  FP --> SUM["Arrivals = rest + flight part"]
+  RM --> SUM
+  SUM --> DM
+  DM --> FC
+  SUM --> FC
+  FC --> O1["Forecasts per nationality / region / day"]
+  FC --> O2["Scenario effects with ranges*"]
+  FC --> O3["Evaluation tables"]
+</pre>
+<p class="caption">Figure 1. The pipeline after the 4 Nov change. Stages talk through cached tables. * = planned. The split (box) is tested, not yet in the pipeline code.</p>
+</div>
+
+<h3>Headline numbers (all out of sample)</h3>
+<table>
+<tr><th>Piece</th><th>Setting</th><th class="n">Ours</th><th class="n">Baseline</th><th>Baseline is</th></tr>
+<tr><td>Flight model, P2P per route and day</td><td>39 weekly forecasts, Jan–Sep 2025, trained to Dec 2024</td><td class="n">21.7</td><td class="n">23.5</td><td>recent + last-year blend</td></tr>
+<tr><td>Flight model, all routes per month</td><td>same</td><td class="n">3.3</td><td class="n">7.4</td><td>recent + last-year blend</td></tr>
+<tr><td>Flight model, route per day</td><td>one forecast made 1 Oct 2025, to Feb 2026</td><td class="n">17.3</td><td class="n">18.1</td><td>recent + last-year blend</td></tr>
+<tr><td>Flight model, new routes (first 90 days, route total)</td><td>80 launches, model trained before each</td><td class="n">16.9</td><td class="n">16.9</td><td>airline + country average</td></tr>
+<tr><td>Guests from known arrivals (hotel deliverable), per nationality</td><td>six 212-day forecasts, Feb 2024–May 2025, refit before each</td><td class="n">11.4</td><td class="n">14.8</td><td>month × weekday departure rate</td></tr>
+<tr><td>Guests from known arrivals, total</td><td>same</td><td class="n">3.0</td><td class="n">4.2</td><td>same</td></tr>
+<tr><td>Hotel arrivals with nothing known, all guests per month</td><td>one forecast made 1 Aug 2025, scored on the test files to Feb 2026</td><td class="n">3.9</td><td class="n">3.9</td><td>seasonal naive</td></tr>
+<tr><td>Hotel arrivals with nothing known, per nationality and day</td><td>same</td><td class="n">22.6</td><td class="n">24.3</td><td>seasonal naive</td></tr>
+<tr><td>Link: hotel arrivals per 100 extra P2P passengers</td><td>107 real route launches/exits</td><td class="n">10.5</td><td class="n">9.5</td><td>measured on the events (90% range 5.8–16.6); placebo 5.4–6.6</td></tr>
+<tr><td>Split model (rest + flight part), international arrivals per nationality and day</td><td>7 forecasts, Jan 2024 – Jul 2025, forecast flights</td><td class="n">32.5</td><td class="n">33.0</td><td>today's hotel model (same setting)</td></tr>
+<tr><td>Split model with correct flights, UK arrivals per day</td><td>same, actual flights (the potential)</td><td class="n">19.1</td><td class="n">25.7</td><td>today's hotel model</td></tr>
+</table>
+
+<h2 class="pb">2. Inputs: the data</h2>
+<h3>2.1 Challenge files (confidential; never leave the machine)</h3>
+<table>
+<tr><th>File</th><th>What it holds</th><th>Rows used</th></tr>
+<tr><td><code>flight_data.xlsx</code></td><td>One row per departure country, city, airline and day: seats, load factor, passengers, transfer passengers, P2P passengers, and the same split by cabin (business / economy / first). Daily from 1 Jan 2023 to 28 Feb 2026 (2022 rows are monthly totals and are dropped).</td><td>250 routes × 1,155 days = 288,750 after gridding</td></tr>
+<tr><td><code>data international_train.xlsx</code></td><td>One row per nationality and day: guests in house, new arrivals (including same-day guests), same-day guests. 45 nationalities, 1 Jan 2022 to 31 Jul 2025.</td><td rowspan="2">46 series × 1,308 days = 60,168 (238 unpublished)</td></tr>
+<tr><td><code>data domestic_train.xlsx</code></td><td>The same for UAE residents (one series, "DOMESTIC").</td></tr>
+<tr><td><code>data international_test.xlsx</code>, <code>data domestic_test.xlsx</code></td><td>1 Aug 2025 to 28 Feb 2026: arrivals and same-day guests only. <b>No guests</b>: forecasting guests here is the hotel deliverable.</td><td>46 × 212 = 9,752 (340 unpublished)</td></tr>
+</table>
+<p><b>Route</b> = departure country | city | airline (e.g. <i>United Kingdom | London | British Airways</i>). A route that does not fly on a day becomes a row of zeros with <code>operational = 0</code>, so every route exists on every day. <b>Unpublished hotel days</b> (fewer than 10 guests or arrivals, left out of the files) become rows with zero counts and <code>observed = 0</code>: forecasts run through them, scoring skips them.</p>
+
+<h3>2.2 The guest identity (how guests, arrivals and departures tie together)</h3>
+<pre class="code">overnight(t)      = guests(t−1) − same_day(t−1)        guests carried in from last night
+departures(t)     = overnight(t) + arrivals(t) − guests(t)
+departure_rate(t) = departures(t) / overnight(t)
+guests(t)         = overnight(t) × (1 − departure_rate(t)) + arrivals(t)</pre>
+<p>Every hotel model works with these flows. The departure-rate model forecasts <code>departure_rate</code>; guests then follow from the identity.</p>
+
+<h3>2.3 External data (public, in <code>data/external/</code>)</h3>
+<table>
+<tr><th>File</th><th>Source</th><th>Used for</th></tr>
+<tr><td><code>passenger_mix_un2024.csv</code></td><td>UN DESA International Migrant Stock 2024 (CC BY 3.0 IGO)</td><td>For each departure country, the share of its residents by nationality: the "other nationalities" assumption (who else is on a country's flights) and its split by nationality.</td></tr>
+<tr><td><code>country_attributes.csv</code></td><td>Gathered by the team: log population, log GDP per person (PPP), urban share, log distance to Abu Dhabi, scaled</td><td>Describing a country as numbers, for countries new to the data (not used by any model yet).</td></tr>
+<tr><td><code>city_attributes.csv</code></td><td>Same, per city</td><td>Caveat: every city carries its country's values, so it adds nothing yet.</td></tr>
+<tr><td><code>city_profiles.csv</code></td><td>GeoNames coordinates (team matching) + Wikidata population, CC0 / CC BY 4.0</td><td>124 flight cities: coordinates, distance to Abu Dhabi, capital flag, population. Distance and capital are reliable; population definitions are inconsistent across cities (city proper vs municipality) and are not model-ready.</td></tr>
+</table>
+
+<h2>3. Stage 1: loading (<span class="built">BUILT</span>)</h2>
+<p><b>In:</b> the five files. <b>Out:</b> two cached tables. <code>stage1/flights</code>: one row per route and day with <code>date, country, city, airline, route, seats, load_factor, pax, transfer, p2p, business/economy/first seats and p2p, operational</code>. <code>stage1/hotels_train</code> and <code>hotels_test</code>: one row per series and day with <code>guests, arrivals, same_day, observed</code> and the flows above. Checks: 288,750 flight rows; 60,168 hotel rows; 340 unobserved test cells; identical to the reference implementation.</p>
+
+<h2 class="pb">4. Stage 2: the flight model (<span class="built">BUILT</span>)</h2>
+<p><b>Question it answers:</b> given a schedule (which routes fly on which days, with how many seats), how many P2P passengers arrive per route and day? <b>In:</b> the flight grid, a forecasting date, a horizon. <b>Out:</b> for every route and target day: load factor, P2P share, P2P passengers (<code>lf_hat, share_hat, p2p_hat</code>), next to five baselines.</p>
+
+<div class="diagram">
+<pre class="mermaid">
+flowchart LR
+  S["Schedule of the target day<br/>seats, seats vs usual, flights that week, cabin mix"] --> M
+  C["Calendar of the target day<br/>weekday, day of year, month,<br/>days to Eid al-Fitr / Eid al-Adha / Ramadan"] --> M
+  I["Identity<br/>country, city, airline, route codes"] --> M
+  Hh["History strictly before the forecast day<br/>P2P per seat over 7 / 28 / 91 days, load factor and P2P share over 28 days,<br/>same weekday over 8 weeks, same week last year, trend vs last year, route age"] --> M
+  M{{"Two gradient-boosted tree models"}} --> LF["Load factor<br/>errors weighted by seats"]
+  M --> SH["P2P share<br/>errors weighted by passengers"]
+  LF --> P["P2P = seats × load factor × P2P share"]
+  SH --> P
+</pre>
+<p class="caption">Figure 2. One training/forecast row = (route, forecast day, target day). Seats are an input, never forecast.</p>
+</div>
+
+<h3>4.1 Design</h3>
+<ul>
+<li><b>Rows.</b> One row per (route, forecast day "origin", target day), horizon h = target − origin, up to 213 days (simulator) or 220 (validation/test). History features use only days before the origin (the leakage rule); schedule and calendar features describe the target day.</li>
+<li><b>31 features</b> in four groups: 4 category codes (country, city, airline, route; a value first seen after training is "missing", which is how a new route or country appears to the model), 5 schedule features (<code>seats, seat_rel, ops_week, business_share, first_share</code>), 7 calendar features (<code>dow, doy, month, d_eid_fitr, d_eid_adha, d_ramadan, in_ramadan</code>), h, and 14 history features (<code>r_last, days_since_op, r7, r28, r91, lf28, share28, ops28, route_age, yoy_trend, yoy364, yoy354, wd8, naive_ratio</code>).</li>
+<li><b>Models.</b> Two scikit-learn <code>HistGradientBoostingRegressor</code>s, absolute-error loss (aims at the median, robust to odd days), 300 trees, learning rate 0.05, 31 leaves, at least 200 rows per leaf, L2 = 1. They predict the rates directly (an "anchored" variant predicting the change from the last 28 days was tested and dropped: same accuracy, larger under-forecast).</li>
+<li><b>Cold-start training.</b> 15% of training rows are copied with all history and the route code removed; half of those also hide the city, a quarter also the country. This is how the model learns to forecast a route, city or country it has never seen, from its description and schedule alone.</li>
+<li><b>Training set.</b> A forecast day every 15 days (so they rotate through weekdays), targets up to the cutoff. The simulator model (all 221 routes with history, cutoff 31 Jul 2025, 213 days) trains on 1.2 million rows in about a minute.</li>
+<li><b>Regular routes</b> for validation and test: flew at least 120 days and carried at least 30 P2P per flown day in the year before the cutoff (116 routes, about 95% of P2P). The simulator model keeps every route.</li>
+<li><b>Baselines</b> (all use only what is known on the forecast day, times the scheduled seats): same as last year; recent + last-year blend; last 28 days; same weekday over 8 weeks; the airline's average rates; the airline's rates in the same country (for new routes).</li>
+</ul>
+
+<h3>4.2 Results</h3>
+<table>
+<tr><th>Level</th><th class="n">Validation (39 weekly forecasts, 2025)</th><th class="n">Blend baseline</th><th class="n">Test (1 Oct 2025 forecast)</th><th class="n">Blend baseline</th></tr>
+<tr><td>route × day</td><td class="n">21.7</td><td class="n">23.5</td><td class="n">17.3</td><td class="n">18.1</td></tr>
+<tr><td>route × week</td><td class="n">17.7</td><td class="n">19.1</td><td class="n">13.2</td><td class="n">13.9</td></tr>
+<tr><td>route × month</td><td class="n">15.6</td><td class="n">16.3</td><td class="n">11.1</td><td class="n">11.0</td></tr>
+<tr><td>country × month</td><td class="n">9.2</td><td class="n">11.9</td><td class="n">8.1</td><td class="n">7.0</td></tr>
+<tr><td>all routes × month</td><td class="n">3.3</td><td class="n">7.4</td><td class="n">2.5</td><td class="n">2.4</td></tr>
+<tr><td>bias</td><td class="n">−1.6%</td><td></td><td class="n">−2.5%</td><td></td></tr>
+</table>
+<p><b>New routes</b> (the honest test for scenarios): four cutoffs (Dec 2023, Jun 2024, Dec 2024, Jun 2025); each model is trained on everything before its cutoff and scored on the routes launched in the next six months, forecast from the launch day with the schedule known. 80 launches (39 regular, 41 sporadic).</p>
+<table>
+<tr><th>Launches</th><th>Window</th><th class="n">Model</th><th class="n">Airline + country average</th><th class="n">Model bias</th></tr>
+<tr><td>all 80</td><td>first 90 days, route total</td><td class="n">16.9</td><td class="n">16.9</td><td class="n">+7.9%</td></tr>
+<tr><td>39 regular</td><td>first 90 days, route total</td><td class="n">15.8</td><td class="n">16.4</td><td class="n">+7.2%</td></tr>
+<tr><td>41 sporadic</td><td>first 90 days, route total</td><td class="n">26.1</td><td class="n">21.2</td><td class="n">+13.8%</td></tr>
+<tr><td>all 80</td><td>first 30 days, route total</td><td class="n">19.3</td><td class="n">18.4</td><td class="n">+6.9%</td></tr>
+</table>
+<p>Reading: a new regular route's first three months are forecast within about 16%; the model over-forecasts launches by about 8% (ramp-up). For the first month alone the simple airline-in-country average is slightly better. No launch into a brand-new country exists in the data, so that case is untested.</p>
+
+<h2 class="pb">5. Stage 3: the hotel models (<span class="built">BUILT</span>)</h2>
+<h3>5.1 Departure-rate model: guests from arrivals (the hotel deliverable)</h3>
+<p><b>Question:</b> given the daily arrivals of every nationality (known in the test files, or forecast), how many guests are in house each day? <b>In:</b> the hotel grid up to the forecast date, arrivals and same-day guests for every forecast day. <b>Out:</b> departure rate, departures and guests per nationality and day, rolled forward day by day from the last known guests.</p>
+
+<div class="diagram">
+<pre class="mermaid">
+flowchart LR
+  Gp["Guests on day t−1"] --> ON["Overnight = guests − same-day"]
+  ON --> D["Departures = overnight × rate"]
+  R["Departure-rate model<br/>(trees, 3 seeds averaged)"] --> D
+  A["Arrivals on day t<br/>known or forecast"] --> G
+  ON --> G["Guests on day t = overnight − departures + arrivals"]
+  D --> G
+  G -.->|"next day"| Gp
+</pre>
+<p class="caption">Figure 3. The daily roll. Errors fade instead of piling up, because only a fraction of the house leaves each day.</p>
+</div>
+<ul>
+<li><b>What the model sees</b> (24 features): the nationality; how many guests are in house; who arrived 1, 2 … 7 days ago, 8–14 and 15–28 days ago (as shares of the house: fresh houses leave less); "days of arrivals in house" (long stays → high); today's arrivals and yesterday's same-day guests; the nationality's departure rate on this weekday over the 8 weeks before the forecast start; days since the forecast start; the calendar (weekday, day of year, month, Eid, Ramadan); and days to the nearest Abu Dhabi F1 race (added by us: fans check in from the Tuesday before and leave on the Monday after; it improved the total-guests error 3.04 → 2.99 and the bias +0.45% → +0.22%).</li>
+<li><b>Model.</b> <code>HistGradientBoostingRegressor</code>, squared error (so it predicts the <i>average</i> rate; rates have a right tail of mass check-outs and a median-type loss under-predicted departures), 500 trees, learning rate 0.04, 31 leaves, at least 100 rows per leaf; the average of three random seeds. Trained on every real day from March 2022, each day used twice with a random forecast start up to 245 days earlier, weighted by guests in house.</li>
+<li><b>Benchmark:</b> the team's earlier rule, the average real departure rate per nationality, month and weekday.</li>
+</ul>
+<table>
+<tr><th>Six 212-day forecasts (Feb 2024 – May 2025), mean</th><th class="n">Model</th><th class="n">Benchmark</th></tr>
+<tr><td>per nationality, days 1–7 / 8–30 / 31–90 / 91–151</td><td class="n">9.1 / 11.4 / 12.1 / 12.9</td><td class="n">12.9 / 14.8 / 15.7 / 15.8</td></tr>
+<tr><td>average of the four groups (the team's protocol metric)</td><td class="n">11.4</td><td class="n">14.8</td></tr>
+<tr><td>total guests, per day</td><td class="n">3.0</td><td class="n">4.2</td></tr>
+<tr><td>bias</td><td class="n">+0.2%</td><td class="n">+2.4%</td></tr>
+<tr><td>DOMESTIC (residents)</td><td class="n">4.8</td><td class="n">5.8</td></tr>
+</table>
+<p>The deliverable file (<code>hotel_test_predictions.csv</code>: nationality, date, arrivals, same-day guests, departure rate, departures, guests for 1 Aug 2025 – 28 Feb 2026) is one 212-day roll from 1 Aug 2025 with the test files' arrivals.</p>
+
+<h3>5.2 Arrivals model: hotel demand with nothing known about flights</h3>
+<p><b>Question:</b> what will arrivals and same-day guests be per nationality and day, from hotel history and the calendar alone? This is the simulator's baseline, the level the flight effect is added to. <b>In:</b> hotel grid up to the forecast date. <b>Out:</b> arrivals and same-day guests per series and day for 213 days.</p>
+<ul>
+<li>Rows mirror the flight model: (series, forecast day, target day). 24 features: series code, 7 calendar features, h, and 15 history features (mean arrivals over 7/28/91 days, same weekday over 8 weeks, same week last year by weekday and by the lunar calendar, year-on-year trend, a naive blend, same-day guests recently and last year, departure rates recently and last year, guests the day before the forecast).</li>
+<li>Two tree models (absolute error, 300 trees, learning rate 0.05, 31 leaves, 100 rows per leaf) predict the <i>ratio</i> of arrivals to a seasonal level (same weekday recently and last year × trend) and of same-day guests to the last 28 days, weighted by that level. International (45 nationalities) and domestic are separate models.</li>
+<li><b>Reconciliation.</b> The tree model is the best per nationality and day but its total drifts (international −6% on the test window). The <b>seasonal naive</b> (same weekday 364 days earlier × the series' trend, 28 days before the forecast vs the same 28 days a year earlier, clipped 0.7–1.4) is poor per nationality but right in total. So on every day each segment's forecasts are scaled so the segment total = the average of the two totals; the nationality mix stays the model's.</li>
+</ul>
+<p><b>Change (<span class="tested">TESTED</span>):</b> in the split design (section 6.6) this same model is trained on the <i>rest</i> (arrivals minus the flight part) instead of on arrivals, so its history no longer contains past route launches, exits or the Wizz Air shutdown as unexplained jumps. Its rows, features and settings stay the same.</p>
+<table>
+<tr><th>Test window Aug 2025 – Feb 2026, forecast made 1 Aug 2025, published arrivals</th><th class="n">nationality × day</th><th class="n">total × day</th><th class="n">total × month</th><th class="n">bias</th></tr>
+<tr><td>international: tree model alone</td><td class="n">31.9</td><td class="n">13.7</td><td class="n">10.6</td><td class="n">−6.1%</td></tr>
+<tr><td>international: seasonal naive</td><td class="n">34.1</td><td class="n">10.5</td><td class="n">3.8</td><td class="n">+0.7%</td></tr>
+<tr><td>international: reconciled (used)</td><td class="n">31.4</td><td class="n">10.7</td><td class="n">6.6</td><td class="n">−2.7%</td></tr>
+<tr><td>all guests: reconciled (used)</td><td class="n">22.6</td><td class="n">7.5</td><td class="n">3.9</td><td class="n">+1.0%</td></tr>
+</table>
+
+<h2 class="pb">6. Stage 4: the link from flights to hotels (<span class="built">BUILT</span>)</h2>
+<div class="box"><b>Role change (4 Nov).</b> Sections 6.1–6.4 describe the stage 4 code as built and verified. Section 6.5 shows that the bridge, used the way production would use it, does not help, and why. Section 6.6 is the new design: the <b>weekday measurement</b> gives k for the flight part of hotel demand; the bridge stays as a cross-check, not as the source of the rates.</div>
+<p><b>Question:</b> if a country sends 100 more P2P passengers, how many extra hotel check-ins follow, of which nationality, and when? <b>In:</b> flight grid, hotel grid, the hotel arrivals model, the UN mix. <b>Out:</b> a rate table: one row per hotel nationality with low / central / high own-nationality rate (arrivals per extra passenger), a next-day share, and an other-nationality rate; season multipliers; and a check on real route events.</p>
+
+<div class="diagram">
+<pre class="mermaid">
+flowchart TB
+  P["Country P2P per day"] --> N["Normal = same week last year × 28-day trend"]
+  P --> SU["Surprise = actual − normal"]
+  N --> SU
+  HE["Hotel arrivals model errors<br/>5 refits, a forecast a week, 30 days ahead"] --> B["Bridge (measurement 1)<br/>error = b0·surprise(t) + b1·surprise(t−1), per nationality<br/>b ≥ 0, b0 + b1 ≤ 1, ridge; 200 resampled-week refits"]
+  SU --> B
+  P --> W["Weekday barcode (measurement 2)<br/>unusual within-week shape of flights vs check-ins,<br/>other nationalities as control; 400 bootstrap draws"]
+  HA["Hotel check-ins"] --> W
+  B --> CB["Combine by precision<br/>disagreement widens the range"]
+  W --> CB
+  CB --> RT["Rate table<br/>low / central / high per nationality"]
+  SE["Season multipliers<br/>barcode by season, 5 regions"] --> RT
+  UN["Other nationalities<br/>UN non-own resident share × 0.096 (assumed)"] --> RT
+  EV["Route events check<br/>107 real launches / exits, ±26-week placebo"] -.->|validates| RT
+</pre>
+<p class="caption">Figure 4. Two independent measurements of the same rate, combined; a third, independent check on real network changes.</p>
+</div>
+
+<h3>6.1 Why "surprise" and not levels</h3>
+<p>Monthly flights and hotel arrivals correlate at 0.84, but a one-day placebo lead still gives 0.70: most of that is shared season ("December is busy for both"). The hotel model already knows the season and the trend. Only the part of the flights it could not expect, the <b>surprise</b> = actual P2P − normal (the same week last year × the trend known on the forecast day, clipped 0.7–1.4), can explain its errors. A route that did not fly last year has a normal of 0, so a new route's whole P2P is surprise.</p>
+
+<h3>6.2 The two measurements</h3>
+<ul>
+<li><b>Bridge.</b> The arrivals model is refitted at five dates (Mar, Jun, Sep, Dec 2024, Mar 2025), forecasting 30 days ahead once a week: 94,230 out-of-sample (nationality, day) errors. Per nationality, a small linear model with no intercept: error = b0 × own-country surprise that day + b1 × surprise the day before; b ≥ 0 (more passengers never remove guests), b0 + b1 ≤ 1 (at most one check-in per passenger), a mild ridge pull to zero. b0 + b1 is the rate; b1/(b0+b1) is the share that checks in the next day. Uncertainty from refitting on 200 resampled sets of whole weeks.</li>
+<li><b>Weekday barcode.</b> Demand moves slowly and does not know Tuesday from Wednesday; the schedule does. Keep only each series' within-week shape and how it differs from its usual (±6 weeks). Regress the nationality's unusual check-ins on its own country's unusual P2P (same day, day before), with every other nationality's unusual check-ins as a control for hotel-wide weekday patterns. Errors from 400 week-block bootstraps. Flights moved to other weekdays give nothing (placebo).</li>
+<li><b>Combination.</b> Inverse-variance weighting; when the two disagree more than their errors allow (Cochran's Q, p &lt; 0.05) a between-method variance (DerSimonian–Laird) is added so the range widens instead of hiding the disagreement. Rates clipped to [0, 1]; low/high = central ± 1.28 sd (80% range). The 12 nationalities without an own-country route get their region's median. Flagged as disagreeing: Egypt, Japan, Oman, Philippines, Qatar.</li>
+</ul>
+
+<h3>6.3 The rate table (central rate = own-nationality hotel arrivals per extra P2P passenger from that country)</h3>
+<table class="small">
+<tr><th>Nationality</th><th class="n">Bridge</th><th class="n">Weekday</th><th class="n">Low</th><th class="n">Central</th><th class="n">High</th><th class="n">Next-day share</th><th class="n">Other-nationality rate</th></tr>
+<tr><td>China</td><td class="n">0.32</td><td class="n">0.62</td><td class="n">0.36</td><td class="n">0.56</td><td class="n">0.76</td><td class="n">0.21</td><td class="n">0.000</td></tr>
+<tr><td>United Kingdom</td><td class="n">0.57</td><td class="n">0.54</td><td class="n">0.46</td><td class="n">0.55</td><td class="n">0.65</td><td class="n">0.30</td><td class="n">0.012</td></tr>
+<tr><td>United States</td><td class="n">0.51</td><td class="n">0.45</td><td class="n">0.33</td><td class="n">0.47</td><td class="n">0.61</td><td class="n">0.25</td><td class="n">0.014</td></tr>
+<tr><td>Kuwait</td><td class="n">0.44</td><td class="n">0.48</td><td class="n">0.42</td><td class="n">0.46</td><td class="n">0.50</td><td class="n">0.08</td><td class="n">0.062</td></tr>
+<tr><td>Russian Federation</td><td class="n">0.38</td><td class="n">0.56</td><td class="n">0.33</td><td class="n">0.45</td><td class="n">0.56</td><td class="n">0.03</td><td class="n">0.005</td></tr>
+<tr><td>Germany</td><td class="n">0.50</td><td class="n">0.39</td><td class="n">0.36</td><td class="n">0.43</td><td class="n">0.51</td><td class="n">0.35</td><td class="n">0.015</td></tr>
+<tr><td>Belgium</td><td class="n">0.31</td><td class="n">0.39</td><td class="n">0.30</td><td class="n">0.36</td><td class="n">0.43</td><td class="n">0.24</td><td class="n">0.018</td></tr>
+<tr><td>Ireland</td><td class="n">0.36</td><td class="n">0.34</td><td class="n">0.27</td><td class="n">0.35</td><td class="n">0.42</td><td class="n">0.37</td><td class="n">0.019</td></tr>
+<tr><td>Israel</td><td class="n">0.35</td><td class="n">0.31</td><td class="n">0.29</td><td class="n">0.33</td><td class="n">0.37</td><td class="n">0.24</td><td class="n">0.018</td></tr>
+<tr><td>Italy</td><td class="n">0.29</td><td class="n">0.31</td><td class="n">0.25</td><td class="n">0.30</td><td class="n">0.34</td><td class="n">0.18</td><td class="n">0.011</td></tr>
+<tr><td>Netherlands</td><td class="n">0.32</td><td class="n">0.25</td><td class="n">0.21</td><td class="n">0.30</td><td class="n">0.38</td><td class="n">0.40</td><td class="n">0.013</td></tr>
+<tr><td>South Korea</td><td class="n">0.34</td><td class="n">0.27</td><td class="n">0.23</td><td class="n">0.29</td><td class="n">0.36</td><td class="n">0.27</td><td class="n">0.003</td></tr>
+<tr><td>Saudi Arabia</td><td class="n">0.34</td><td class="n">0.20</td><td class="n">0.18</td><td class="n">0.27</td><td class="n">0.36</td><td class="n">0.23</td><td class="n">0.038</td></tr>
+<tr><td>France</td><td class="n">0.20</td><td class="n">0.18</td><td class="n">0.17</td><td class="n">0.20</td><td class="n">0.23</td><td class="n">0.33</td><td class="n">0.012</td></tr>
+<tr><td>Canada</td><td class="n">0.19</td><td class="n">0.11</td><td class="n">0.05</td><td class="n">0.15</td><td class="n">0.25</td><td class="n">0.00</td><td class="n">0.021</td></tr>
+<tr><td>Bahrain</td><td class="n">0.15</td><td class="n">0.15</td><td class="n">0.13</td><td class="n">0.15</td><td class="n">0.17</td><td class="n">0.23</td><td class="n">0.048</td></tr>
+<tr><td>Armenia</td><td class="n">0.16</td><td class="n">0.11</td><td class="n">0.10</td><td class="n">0.13</td><td class="n">0.16</td><td class="n">0.21</td><td class="n">0.008</td></tr>
+<tr><td>Spain</td><td class="n">0.13</td><td class="n">0.12</td><td class="n">0.10</td><td class="n">0.13</td><td class="n">0.16</td><td class="n">0.29</td><td class="n">0.017</td></tr>
+<tr><td>Japan (methods disagree)</td><td class="n">0.22</td><td class="n">0.02</td><td class="n">0.00</td><td class="n">0.12</td><td class="n">0.25</td><td class="n">0.44</td><td class="n">0.003</td></tr>
+<tr><td>Switzerland</td><td class="n">0.11</td><td class="n">0.15</td><td class="n">0.08</td><td class="n">0.12</td><td class="n">0.17</td><td class="n">0.00</td><td class="n">0.026</td></tr>
+<tr><td>Qatar (methods disagree)</td><td class="n">0.19</td><td class="n">0.04</td><td class="n">0.01</td><td class="n">0.11</td><td class="n">0.20</td><td class="n">0.30</td><td class="n">0.072</td></tr>
+<tr><td>Poland</td><td class="n">0.11</td><td class="n">0.08</td><td class="n">0.07</td><td class="n">0.10</td><td class="n">0.13</td><td class="n">0.08</td><td class="n">0.004</td></tr>
+<tr><td>Austria</td><td class="n">0.09</td><td class="n">0.07</td><td class="n">0.06</td><td class="n">0.08</td><td class="n">0.10</td><td class="n">0.29</td><td class="n">0.020</td></tr>
+<tr><td>Oman (methods disagree)</td><td class="n">0.00</td><td class="n">0.17</td><td class="n">0.00</td><td class="n">0.08</td><td class="n">0.19</td><td class="n">0.02</td><td class="n">0.038</td></tr>
+<tr><td>Turkey</td><td class="n">0.07</td><td class="n">0.08</td><td class="n">0.06</td><td class="n">0.08</td><td class="n">0.10</td><td class="n">0.30</td><td class="n">0.007</td></tr>
+<tr><td>Kazakhstan</td><td class="n">0.12</td><td class="n">0.02</td><td class="n">0.01</td><td class="n">0.07</td><td class="n">0.13</td><td class="n">0.51</td><td class="n">0.009</td></tr>
+<tr><td>Azerbaijan</td><td class="n">0.05</td><td class="n">0.05</td><td class="n">0.03</td><td class="n">0.05</td><td class="n">0.07</td><td class="n">0.07</td><td class="n">0.002</td></tr>
+<tr><td>Uzbekistan</td><td class="n">0.06</td><td class="n">0.02</td><td class="n">0.02</td><td class="n">0.04</td><td class="n">0.07</td><td class="n">0.10</td><td class="n">0.003</td></tr>
+<tr><td>Jordan</td><td class="n">0.03</td><td class="n">0.02</td><td class="n">0.02</td><td class="n">0.03</td><td class="n">0.04</td><td class="n">0.17</td><td class="n">0.042</td></tr>
+<tr><td>Lebanon</td><td class="n">0.03</td><td class="n">0.03</td><td class="n">0.01</td><td class="n">0.03</td><td class="n">0.05</td><td class="n">0.39</td><td class="n">0.023</td></tr>
+<tr><td>India</td><td class="n">0.02</td><td class="n">0.02</td><td class="n">0.00</td><td class="n">0.02</td><td class="n">0.04</td><td class="n">0.00</td><td class="n">0.000</td></tr>
+<tr><td>Egypt, Philippines (methods disagree)</td><td class="n"></td><td class="n">&lt; 0</td><td class="n">0.00</td><td class="n">0.00</td><td class="n">0.03 / 0.10</td><td class="n"></td><td class="n">0.001 / 0.000</td></tr>
+<tr><td>Region medians (no direct route): Brazil, Mexico 0.31; Norway, Finland, Denmark, Sweden 0.30; Australia 0.21; Pakistan 0.13; Czechia, Romania 0.09; Morocco, South Africa 0.03</td><td colspan="7"></td></tr>
+</table>
+<p>Reading: 100 extra P2P passengers from the UK bring about 55 UK check-ins (46–65), 30% of them the day after landing, plus about 1 check-in of another nationality. From India, about 2 (Indian passengers are mostly residents, workers in transit, or visiting family).</p>
+
+<h3>6.4 Season multipliers, other nationalities, and the independent check</h3>
+<ul>
+<li><b>Season.</b> Measured with the weekday barcode by season, pooled over the regions where the rate measurably varies (Western Europe, Russia &amp; CIS, Eastern Europe &amp; Turkey, Americas, Middle East &amp; Africa): Nov–Mar 1.24, Apr–May 1.22, <b>Jun–Aug 0.43</b>, Sep–Oct 1.04 (day-weighted mean 1; 90% ranges roughly ±0.3–0.4). The Gulf, East Asia and South Asia show no measurable variation and get 1. A winter passenger from Europe brings 2–3× the hotel arrivals of a summer one.</li>
+<li><b>Other nationalities</b> (an assumption, shown as one). The data cannot measure it (9.6 per 100 non-own passengers, 80% range 0–22, not distinguishable from zero or a placebo). other arrivals per passenger = the country's non-own resident share (UN) × 0.096; the UN mix splits them by nationality; a planner's own passenger mix can replace it.</li>
+<li><b>Route events check.</b> 107 real launches/exits (49 launches, 51 exits, 7 mixed) in 23 countries: own-nationality arrivals 8 weeks after vs 8 weeks before (last year's ratio removed) against the country's net P2P change, each weighted by the country's noise at 60 ordinary dates. Measured: 9.5 arrivals per 100 extra P2P (90% range 5.8–16.6); what the rate table implies for the same events: 10.5 (7.6–13.8). Launches alone 5.2 (1.2–12.8), exits 12.3 (7.1–25.4). Placebo (every event moved ±26 weeks): 5.4–6.6, so part of the event signal is ordinary noise; the agreement is reassuring, not proof.</li>
+</ul>
+
+<h3 class="pb">6.5 What we found about the bridge (<span class="tested">TESTED</span>)</h3>
+<p>The bridge was trained on <i>actual</i> flights minus the normal, but on the forecasting day only <i>forecast</i> flights exist. We tested every combination on the bridge's own out-of-sample hotel errors (learn on 4 of the 5 refits, score on the 5th, rotating). Flight forecasts came from flight models trained before each refit, so nothing leaks.</p>
+<table>
+<tr><th>Correction of the hotel model (held-out refits)</th><th class="n">nationality × day</th><th class="n">region × day</th><th class="n">all 33 × day</th><th class="n">hotel error explained</th></tr>
+<tr><td>No correction</td><td class="n">28.51</td><td class="n">21.17</td><td class="n">11.50</td><td class="n">0%</td></tr>
+<tr><td>Today's bridge as production would use it: trained on actual − normal, applied to forecast − normal</td><td class="n">29.06</td><td class="n">21.36</td><td class="n">11.34</td><td class="n">−1.1%</td></tr>
+<tr><td>Consistent: trained and applied on forecast − normal</td><td class="n">28.56</td><td class="n">21.06</td><td class="n">11.44</td><td class="n">+0.6%</td></tr>
+<tr><td>Unexpected loads only: actual − forecast</td><td class="n">27.84</td><td class="n">20.46</td><td class="n">11.38</td><td class="n">+5.7%</td></tr>
+<tr><td>Ceiling: actual flights both times (impossible on the day)</td><td class="n">27.35</td><td class="n">20.07</td><td class="n">10.86</td><td class="n">+7.5%</td></tr>
+</table>
+<ul>
+<li><b>Used as production would use it, the bridge makes hotel forecasts slightly worse.</b> The consistent version is safe but adds almost nothing: flight information available on the day barely improves a hotel forecast. <b>Decision: the baseline hotel forecast gets no flight correction.</b></li>
+<li><b>Most of the bridge's signal is shared demand.</b> The part of the flights the flight model could not foresee (unexpected loads) carries most of the gain, with inflated rates (China 1.0, US 0.93): when more people want to come, planes and hotels fill together. The planes do not cause the hotel stays.</li>
+<li><b>The schedule-driven effect is about half the old table.</b> Rates trained on forecast − normal imply 5.7 check-ins per 100 extra passengers on the 107 real route events; launches alone measured 5.2; the old table implies 10.5. These are a floor (flight forecast errors pull a fitted rate toward zero); the old table is closer to a ceiling.</li>
+<li><b>So the rate must come from a measurement shared demand cannot fake:</b> the weekday barcode (within-week timing). That is the k of the new design.</li>
+</ul>
+
+<h3>6.6 The new design: hotel arrivals = flight part + rest (<span class="tested">TESTED</span>)</h3>
+<pre class="code">flight_part(n, d) = k_n × season(month of d, region of n) × [ (1 − λ_n) × P2P_c(d) + λ_n × P2P_c(d − 1) ]
+rest(n, d)        = arrivals(n, d) − flight_part(n, d)
+
+  n = a nationality, c = its own departure country, d = a day
+  P2P_c(d) = point-to-point passengers landing from country c on day d (all its routes)
+  k_n      = check-ins per extra passenger, from the weekday barcode (same day + next day), between 0 and 1
+  λ_n      = the share that checks in the day after landing (from the barcode: same-day vs same+next-day rate)
+  season   = the barcode by season, for the regions where it varies (Jun–Aug 0.43, Nov–Mar 1.24; else 1)
+Nationalities without an own-country route, and DOMESTIC: flight part = 0, all arrivals are the rest.
+
+Example, UK in December: k = 0.54, λ = 0.12, season 1.24; 500 UK passengers land on Monday, 400 on Sunday
+  timed passengers = 0.88 × 500 + 0.12 × 400 = 488;  flight part = 0.54 × 1.24 × 488 ≈ 327 UK check-ins on Monday</pre>
+
+<div class="diagram">
+<pre class="mermaid">
+flowchart LR
+  AP["Actual P2P per country and day<br/>(history: what really flew)"] --> FPT["Flight part<br/>k × season × timed P2P"]
+  WK["Weekday barcode<br/>k, λ, season"] --> FPT
+  HA["Hotel arrivals<br/>per nationality and day"] --> RS["Rest =<br/>arrivals − flight part"]
+  FPT --> RS
+  RS --> RMT["Hotel arrivals model<br/>trained on the rest"]
+</pre>
+<p class="caption">Figure 4b. Training, on data up to the forecasting date only. Subtracting the flights that really flew is history, so nothing leaks.</p>
+</div>
+
+<div class="diagram">
+<pre class="mermaid">
+flowchart LR
+  SCH["Schedule<br/>baseline or planner's"] --> FMU["Flight model"] --> PF["Forecast P2P"]
+  PF --> FPF["Flight part<br/>k × season × timed forecast P2P"]
+  RMF["Rest model<br/>forecast"] --> TOT["Arrivals =<br/>rest + flight part"]
+  FPF --> TOT
+  TOT --> DEP["Departure model<br/>→ guests"]
+</pre>
+<p class="caption">Figure 4c. Forecasting and scenarios, model outputs only. A scenario changes only the flight part: Δ arrivals = k × season × timed ΔP2P.</p>
+</div>
+
+<p><b>Results</b> (international arrivals, the 7 back-test dates Jan 2024 – Jul 2025, data up to each date only; k from the barcode on data up to each date):</p>
+<table>
+<tr><th>Level (mean over 7 dates)</th><th class="n">Today's hotel model</th><th class="n">Split, forecast flights</th><th class="n">Split, reconciled</th><th class="n">Split, perfect flights (potential)</th></tr>
+<tr><td>nationality × day</td><td class="n">33.0</td><td class="n">32.5</td><td class="n">33.0</td><td class="n">31.0</td></tr>
+<tr><td>nationality × month</td><td class="n">22.0</td><td class="n">21.7</td><td class="n">21.5</td><td class="n">21.0</td></tr>
+<tr><td>region × day</td><td class="n">23.6</td><td class="n">24.0</td><td class="n">24.4</td><td class="n">22.7</td></tr>
+<tr><td>region × month</td><td class="n">16.0</td><td class="n">16.5</td><td class="n">16.0</td><td class="n">15.8</td></tr>
+<tr><td>all × day</td><td class="n">12.5</td><td class="n">12.3</td><td class="n">12.4</td><td class="n">11.9</td></tr>
+<tr><td>all × month</td><td class="n">8.2</td><td class="n">8.5</td><td class="n">7.1</td><td class="n">8.4</td></tr>
+<tr><td>bias</td><td class="n">+0.1%</td><td class="n">−3.7%</td><td class="n">−0.5%</td><td class="n">−4.3%</td></tr>
+</table>
+<table>
+<tr><th>Per nationality and day (all dates pooled)</th><th class="n">Today</th><th class="n">Split, forecast flights</th><th class="n">Split, perfect flights</th></tr>
+<tr><td>United Kingdom</td><td class="n">25.7</td><td class="n">24.4</td><td class="n">19.1</td></tr>
+<tr><td>Germany</td><td class="n">27.9</td><td class="n">24.8</td><td class="n">21.5</td></tr>
+<tr><td>Kuwait</td><td class="n">38.3</td><td class="n">36.7</td><td class="n">29.4</td></tr>
+<tr><td>Russian Federation</td><td class="n">20.1</td><td class="n">22.1</td><td class="n">17.9</td></tr>
+<tr><td>France</td><td class="n">23.6</td><td class="n">21.6</td><td class="n">21.3</td></tr>
+<tr><td>United States</td><td class="n">19.5</td><td class="n">20.5</td><td class="n">19.9</td></tr>
+<tr><td>Saudi Arabia</td><td class="n">39.3</td><td class="n">40.1</td><td class="n">39.3</td></tr>
+<tr><td>Italy</td><td class="n">28.6</td><td class="n">29.5</td><td class="n">29.0</td></tr>
+</table>
+<ul>
+<li><b>No accuracy cost:</b> slightly better per nationality and in daily totals, slightly worse per region; reconciliation removes the under-forecast.</li>
+<li><b>Flights are respected where it matters:</b> with correct flights the UK's error falls by about a quarter, Germany's and Kuwait's by about a fifth. The k values came only from within-week timing, never fitted to these errors: the strongest evidence so far that k is a real flight effect.</li>
+<li><b>The remaining gap is the flight forecast</b> (UK: 25.7 today, 24.4 with forecast flights, 19.1 with correct flights). Better flight forecasts for the big markets now turn directly into better hotel numbers.</li>
+<li><b>Plausible size:</b> the flight part claims 18–23% of international arrivals (below the ~30% direct-flight share); 3.5–4% of published days had to be clipped at zero.</li>
+<li><b>To fix:</b> a −3.7% under-forecast from the rest model (its trend features run low once flight-driven growth is removed); no gain for the US, Saudi Arabia, Italy even with correct flights (k off, or demand not driven by their own direct flights: Saudis come largely by road).</li>
+<li><b>A richer k does not help</b> (tested 4 Nov, 4 forecast dates Jul 2024 – Apr 2025, forecast flights). Per nationality and day: today's k 32.2; lags of 0–3 days 34.0; a weekend vs weekday k 32.6; each market's own seasons 34.0. Lags of 0–3 days help only the overall monthly total (7.4 vs 8.7) and hurt every finer level; each market's own seasons is worst everywhere. All four pass the route-event check (implied 8.7–10.0 check-ins per 100 passengers vs 9.5 measured). <b>Decision: keep the simple formula</b> (lags 0–1, one k per market, the pooled region season factor).</li>
+</ul>
+
+<h2 class="pb">7. The Simulator and the Forecaster</h2>
+<h3>7.1 Built (<span class="built">BUILT</span>)</h3>
+<p><code>Simulator/forecasting.py</code> defines <code>Forecaster(hotels, flights, forecast_date, train_horizon, history_length)</code>. The forecasting date is the last observed day; everything after it is the future. It holds what was known on that date and, after <code>fit(date)</code>, the four trained pieces for that date: the flight model (all routes), the two arrivals models, the departure model and the link (bridge, weekday rates, seasons, rate table, using only the bridge refits that have 30 days of forecasts before the date). Every piece is cached per date and horizon (<code>cache/forecaster/&lt;date&gt;_&lt;horizon&gt;d/</code>): a new date takes up to about 25 minutes the first time (the link is the slow part), a date used before reloads in a second, the same date twice does nothing. <code>models_at(date)</code> gives the pieces for any past date without moving the Forecaster, which is what the evaluation uses. <code>eval(performance=True)</code> runs the back-tests of section 8.</p>
+
+<h3>7.2 The scenario path (<span class="planned">PLANNED</span>; the earlier reference implementation in <code>Old_Repo</code> has a working version with a FastAPI backend and is the fallback demo)</h3>
+<div class="diagram">
+<pre class="mermaid">
+flowchart LR
+  L["Planner levers<br/>add / remove route · seats · flying days ·<br/>load factor · P2P share · passenger mix"] --> SC["Edited schedule"]
+  SC --> FM1["Flight model"] --> P2["P2P, scenario"]
+  BS["Baseline schedule"] --> FM0["Flight model"] --> P1["P2P, baseline"]
+  P1 --> DP["ΔP2P per country & day<br/>(substitution: measured ≈ 0)"]
+  P2 --> DP
+  DP --> RT["Flight part change = k × season × timed ΔP2P<br/>(k from the weekday barcode)<br/>+ other nationalities via UN mix"]
+  RT --> DA["Δ arrivals per nationality & day<br/>low / central / high"]
+  BA["Baseline arrivals<br/>= rest forecast + flight part of the baseline schedule"] --> AR
+  DA --> AR["Arrivals = baseline + Δ"]
+  AR --> DM["Departure model"] --> DG["Guests per nationality & day"]
+  DG --> OUT["Tables by region / month / season<br/>own vs other nationalities · ranges · decision helpers"]
+</pre>
+<p class="caption">Figure 5. A scenario is the difference between two forecasts from the same flight model, turned into check-ins by the same flight-part formula the baseline uses, then pushed through the hotel chain. No "surprise against a normal" is needed: the normal would cancel in the difference.</p>
+</div>
+<ul>
+<li><b>Levers:</b> add a route (to a known or a new city/country, described by the attribute files), disable a route, change seats or flying days, override load factor or P2P share, set the passenger mix; hotel-side: an event (+x% arrivals on dates) or a change in length of stay.</li>
+<li><b>Substitution</b> (passengers a new route takes from the same city's other routes): the reference used a fixed 10%. On our 40 launches into cities that already had routes, the incumbents stayed on forecast (bias −0.4%) and the 10% rule made the forecast worse (−4.3%). The default should be 0, kept as a lever.</li>
+<li><b>Outputs per scenario:</b> change in P2P, in arrivals (own / other nationalities) and in guests, at any level (nationality, region, total × day, week, month, season), each with low / central / high from the rate ranges.</li>
+</ul>
+
+<h3>7.3 Decision helpers (<span class="planned">PLANNED</span>, the system's differentiator)</h3>
+<p>Small layers on top of any model's outputs and its back-test errors, so the system wraps any forecaster: calibrated ranges from past errors; the probability that demand is up or down beyond a threshold; rankings of markets, routes and seasons, with the chance that A beats B (shared errors cancel in a comparison); "no measurable impact expected" when an effect is below the market's noise; days of data needed until an effect's direction is 90% certain; the 3 most similar real past cases (launches, exits, seat changes) and what happened after them; a confidence map of which region × month cells to trust. See <code>smart_utility_cases.md</code>.</p>
+
+<h3>7.4 A worked example of the chain (how a scenario will be computed)</h3>
+<pre class="code">Scenario: a new daily London → Abu Dhabi route from 1 November, 200 seats a day.
+1. Flight model (route unknown: cold-start mode, from the airline's profile and the schedule):
+   say load factor 0.70 and P2P share 0.95  →  200 × 0.70 × 0.95 = 133 extra UK P2P passengers a day
+2. Flight part, UK: k = 0.54 (weekday barcode), Nov–Mar season 1.24  →  0.67 UK check-ins per passenger
+   133 × 0.67 = 89 extra UK arrivals a day; 12% of them check in the day after landing
+   other nationalities: 133 × 0.012 = 1.6 arrivals a day, split by the UN mix of UK residents
+3. Hotel chain: baseline UK arrivals (rest forecast + flight part of the baseline schedule) + 89
+   → departure model → extra UK guests in house
+   (a 5-night average stay would mean roughly 450 extra UK guests in house on a typical night)
+4. Reported with the known limits: launches are over-forecast by ~8% in the first 90 days; the response measured
+   on real launches (5.2 per 100 passengers) is lower than k implies, so the range for a launch should reach down
+   toward it (section 6.5).</pre>
+
+<h2 class="pb">8. Evaluation (<span class="built">BUILT</span>: performance level; <span class="planned">PLANNED</span>: utility level)</h2>
+<div class="diagram">
+<pre class="mermaid">
+flowchart LR
+  D["Forecast date d<br/>(every quarter, Jan 2024 – Jul 2025: 7 dates)"] --> T["Train every model on data up to d"]
+  T --> F["One forecast: d+1 … d+213"]
+  F --> S["Score vs actuals and vs baselines<br/>unit × period grid: route / country / all,<br/>nationality / region / all × day / week / month;<br/>days-ahead bands 1–7, 8–30, 31–90, 91–213"]
+  S --> AG["Across dates: mean, sd, worst WMAPE,<br/>bias, best baseline, skill = share of the<br/>baseline's error removed"]
+  S --> LE["Lead effect: the same target month<br/>forecast from different dates<br/>(season held fixed)"]
+</pre>
+<p class="caption">Figure 6. The performance protocol. Only data before the forecast date is ever used.</p>
+</div>
+<table>
+<tr><th>Model, level (mean over 7 dates; guests 6)</th><th class="n">Ours</th><th class="n">sd</th><th class="n">worst</th><th class="n">Bias</th><th class="n">Best baseline</th><th class="n">Skill</th></tr>
+<tr><td>Guests from known arrivals, all × day</td><td class="n">3.0</td><td class="n">0.4</td><td class="n">3.5</td><td class="n">+0.2%</td><td class="n">4.3</td><td class="n">+30%</td></tr>
+<tr><td>Guests, nationality × day</td><td class="n">7.9</td><td class="n">0.8</td><td class="n">9.4</td><td class="n">+0.2%</td><td class="n">10.0</td><td class="n">+21%</td></tr>
+<tr><td>Guests, region × month</td><td class="n">4.6</td><td class="n">1.1</td><td class="n">6.8</td><td class="n">+0.2%</td><td class="n">5.3</td><td class="n">+14%</td></tr>
+<tr><td>Flights, route × day</td><td class="n">21.4</td><td class="n">2.1</td><td class="n">24.2</td><td class="n">+2.6%</td><td class="n">26.5</td><td class="n">+19%</td></tr>
+<tr><td>Flights, country × month</td><td class="n">9.9</td><td class="n">2.4</td><td class="n">13.4</td><td class="n">+2.6%</td><td class="n">11.7</td><td class="n">+15%</td></tr>
+<tr><td>Flights, all routes × month</td><td class="n">5.3</td><td class="n">3.3</td><td class="n">10.7</td><td class="n">+2.6%</td><td class="n">5.6</td><td class="n">+5%</td></tr>
+<tr><td>Hotel arrivals (nothing known), nationality × day</td><td class="n">24.8</td><td class="n">2.3</td><td class="n">27.0</td><td class="n">+2.7%</td><td class="n">28.0</td><td class="n">+11%</td></tr>
+<tr><td>Hotel arrivals, all × month</td><td class="n">5.8</td><td class="n">1.4</td><td class="n">8.3</td><td class="n">+2.7%</td><td class="n">6.2</td><td class="n">+6%</td></tr>
+<tr><td>Hotel arrivals, region × month</td><td class="n">13.5</td><td class="n">2.1</td><td class="n">16.7</td><td class="n">+2.7%</td><td class="n">13.2</td><td class="n">−2%</td></tr>
+</table>
+<p><b>Lead effect</b> (error points added per 30 extra days of lead, same target month): flights +0.36 (the "same as last year" baseline +0.73), hotel arrivals +0.60 (naive +0.81), guests +0.22. Errors grow slowly with distance because beyond a month the models lean on last year and identity, which do not fade; the season moves the error far more than the lead does. <b>Not scored yet:</b> ranges and their coverage (no model gives intervals yet), arrivals corrected with flights and guests with nothing known (need the scenario path), and all utility-level metrics (direction hit rate, ranking, regret, detectability, time to confidence).</p>
+
+<h2>9. Limitations, and what we tried and dropped</h2>
+<h3>9.1 Limits to state on the poster</h3>
+<ul>
+<li>The flight part is about 18–23% of international hotel arrivals. Flight information available on the forecasting day does not improve the plain hotel forecast (section 6.5), so flights enter through the split and through scenarios, not as a correction. A single route's effect is often within the normal noise of its market.</li>
+<li>k comes from within-week timing; it explains the big markets well (UK, Germany, Kuwait) but not the US, Saudi Arabia or Italy, where the flight part does not help even with correct flights.</li>
+<li>The other-nationality rate (0.096 per non-own passenger) is an assumption the data cannot test; 12 markets without a direct flight use their region's median.</li>
+<li>Per nationality and day, hotel arrivals carry 20–30% error; report regions, months and rankings. For arrivals with nothing known at region × month, a seasonal naive is as good as the model.</li>
+<li>New routes are over-forecast by about 8% in their first 90 days; the launch response measured on real events (5.2 per 100) is half the exit response (12.3) and below the rate table (10.5).</li>
+<li>China's bridge rate is fragile (0.32 ± 0.35 across library versions); the weekday measurement anchors it. Egypt, Japan, Oman, Philippines and Qatar are flagged because the two measurements disagree.</li>
+<li>No launch into a new country exists in the data: the new-country case is untested. New cities in a known country are described only by their country.</li>
+<li>No model produces intervals yet; the ranges in the rate table come from the measurements, not from forecast errors.</li>
+</ul>
+<h3>9.2 Failure log (good Q&amp;A material)</h3>
+<table>
+<tr><th>Tried</th><th>Result</th><th>Decision</th></tr>
+<tr><td>Flight model predicting the change from the last 28 days ("anchored")</td><td>Same per-route accuracy; bias −2.4% vs −1.7% (validation), worse on new routes over 90 days (17.4 vs 16.3)</td><td>Dropped; predict the rates directly</td></tr>
+<tr><td>Hand-made airline type labels</td><td>Not in the data; cost 0.04 points</td><td>Dropped; data-derived airline profiles instead</td></tr>
+<tr><td>Competitor-seat features (other routes' seats in the city/country)</td><td>Better per route (21.4 vs 21.7), worse on totals (4.3 vs 3.3 monthly) and bias −3.1%; worse on incumbents after launches</td><td>Dropped</td></tr>
+<tr><td>Country-demand features (other routes' recent load factor, share, trend)</td><td>No gain on new routes (17.2 vs 16.9), worse totals</td><td>Dropped: a route's own history already carries the country's demand</td></tr>
+<tr><td>Bridge split by carrier type (Etihad vs point-to-point airlines)</td><td>Pooled Etihad weight = 1.0 in all five folds; no gain</td><td>Dropped: an Etihad P2P passenger converts like any other</td></tr>
+<tr><td>Fixed 10% substitution from same-city routes</td><td>Incumbents after 40 launches: bias −0.4% without the rule, −4.3% with it</td><td>Default to 0, keep as a lever</td></tr>
+<tr><td>F1 race-day feature in the arrivals model</td><td>Within noise (only 2–3 races to learn from)</td><td>Kept in the departure model only</td></tr>
+<tr><td>Using actual (not forecast) flights in a launch case study</td><td>Looked great; it leaked what happened after the forecast date</td><td>Case studies use the flight model's forecast made on the day</td></tr>
+<tr><td>Monthly flight forecasts as a guide for daily hotel forecasts</td><td>Mostly shared seasonality; would double-count the season</td><td>Not pursued</td></tr>
+<tr><td>Bridge trained on actual flights, applied to forecast flights (production use)</td><td>Hotel error worse than no correction (−1.1% explained); most of its signal was shared demand</td><td>Bridge kept as a cross-check only; k from the weekday barcode; no flight correction of the baseline</td></tr>
+<tr><td>Richer flight part: lags 0–3 days, weekend split, each market's own seasons</td><td>None beats the simple k per nationality or region; lags help only the overall total</td><td>Kept the simple formula: too few years of data per market for more parameters</td></tr>
+<tr><td>Bridge trained on forecast − normal (consistent with use)</td><td>Safe but adds almost nothing (+0.6%); implied rate 5.7 per 100, about half the old table</td><td>Evidence that the schedule-driven effect is smaller than the old table</td></tr>
+<tr><td>A learned "bridge model": hotel features + flight part as tree inputs</td><td>Not built: trees would learn the flight part partly as season / shared demand and cannot extrapolate to large scenarios</td><td>The flight part is an offset with k fixed by a clean measurement</td></tr>
+<tr><td>Model files saved by scikit-learn 1.7.2, loaded under 1.9.1</td><td>Would not load; 2023-only models also crashed on single-valued columns</td><td>Rebuilt in one pinned environment (<code>requirements.txt</code>); single-valued columns dropped at training</td></tr>
+</table>
+
+<h2 class="pb">10. Repository map (<code>New_Repo</code>)</h2>
+<pre class="code">config.py                paths and the dates every stage agrees on (hotel train end 31 Jul 2025, horizon 213, ...)
+cache.py                 save / load / cached(name, make, force): every stage's output is a file under cache/
+calendar_features.py     weekday, day of year, Eid, Ramadan, F1 race days
+stage1_load/             load_hotels.py, load_flights.py, probe_flights.py (plots)
+stage2_flights/          airlines.py (profiles), flight_features.py (rows), flight_model.py, flight_baselines.py,
+                         flight_train.py (validation / test / simulator models), flight_evaluate.py (incl. new routes)
+stage3_hotels/           hotel_tables.py, departure_features.py, departure_model.py (deliverable), hotel_arrivals_features.py,
+                         hotel_arrivals_model.py, seasonal_naive.py (reconciliation, baseline arrivals), hotel_evaluate.py
+stage4_link/             country_p2p.py (surprise), regions.py, bridge_table.py, bridge.py, weekday_barcode.py,
+                         combine_rates.py (rate table), other_nationalities.py, season_multipliers.py, route_events.py
+Simulator/               forecasting.py (Forecaster), evaluation/metrics.py, evaluation/performance.py
+notebooks/main.ipynb     load data → Forecaster → fit → eval; the working notebook
+data/raw/ (confidential), data/external/ (public), cache/ (rebuilt from code), requirements.txt (pinned versions)
+Old_Repo/                the earlier complete implementation: same design, plus a Simulator and a FastAPI backend</pre>
+
+<h3>Deliverables</h3>
+<ul>
+<li><code>hotel_test_predictions.csv</code>: guests per nationality and day, 1 Aug 2025 – 28 Feb 2026 (departure model rolled on the test files' arrivals).</li>
+<li><code>flight_test_predictions.csv</code>: P2P per route and day from the 1 Oct 2025 forecast, with the forecast rates and actuals.</li>
+<li><code>hotel_forecast_no_inputs.csv</code>: arrivals, same-day guests, departure rate and guests per nationality and day with nothing known (the simulator's baseline).</li>
+</ul>
+
+<h2>11. Glossary</h2>
+<table>
+<tr><th>Term</th><th>Meaning here</th></tr>
+<tr><td>P2P</td><td>Point-to-point passengers: those whose journey ends in Abu Dhabi (not transfers). The only flight quantity linked to hotels.</td></tr>
+<tr><td>Load factor</td><td>Passengers / seats on a route-day.</td></tr>
+<tr><td>P2P share</td><td>P2P / passengers. About 0.27 for Etihad (a hub carrier), close to 1 for the others.</td></tr>
+<tr><td>Route</td><td>Departure country | city | airline.</td></tr>
+<tr><td>Series</td><td>One hotel time series: a nationality, or DOMESTIC (UAE residents).</td></tr>
+<tr><td>Forecast date / origin</td><td>The last observed day; forecasts start the day after. h = days ahead.</td></tr>
+<tr><td>Surprise</td><td>A country's P2P minus its normal (same week last year × trend). The news to a hotel model.</td></tr>
+<tr><td>Bridge</td><td>Measurement of the conversion rate from the hotel model's out-of-sample errors vs the surprise.</td></tr>
+<tr><td>Weekday barcode</td><td>Measurement of the conversion rate from within-week timing: flights on Tuesdays → check-ins on Tuesdays.</td></tr>
+<tr><td>Conversion rate</td><td>Extra hotel check-ins of a nationality per extra P2P passenger from its own country (0–1).</td></tr>
+<tr><td>Reconciliation</td><td>Scaling the arrivals model's daily totals toward the seasonal naive's, keeping the nationality mix.</td></tr>
+<tr><td>WMAPE / bias / skill</td><td>See the box at the top. Skill = 1 − model error / baseline error.</td></tr>
+<tr><td>Cold start</td><td>Forecasting a route (or city, country) with no history, from its description and schedule.</td></tr>
+<tr><td>Placebo</td><td>The same test with the signal deliberately broken (flights shifted in time): what "nothing" looks like.</td></tr>
+<tr><td>Flight part / rest</td><td>The hotel check-ins that come from a nationality's own-country Abu Dhabi flights (k × season × passengers), and everything else.</td></tr>
+<tr><td>Shared demand</td><td>When more people want to visit, planes and hotels fill together; a link learned from that co-movement overstates what flights cause.</td></tr>
+</table>
+
+<h2 class="pb">12. What changed on 4 Nov, and what is open</h2>
+<div class="diagram">
+<pre class="mermaid">
+flowchart LR
+  subgraph OLD["Before"]
+    direction TB
+    O1["Hotel model learns all arrivals"] --> O2["Flight correction:<br/>bridge rate × (P2P − normal)"]
+    O2 --> O3["Scenario: rate table × ΔP2P"]
+  end
+  subgraph NEW["After (tested)"]
+    direction TB
+    N1["Flight part = k × season × P2P<br/>k from the weekday barcode"] --> N2["Hotel model learns the rest<br/>(arrivals − flight part)"]
+    N2 --> N3["Forecast = rest + flight part<br/>of forecast P2P"]
+    N3 --> N4["Scenario: k × season × ΔP2P<br/>(same formula as the baseline)"]
+  end
+  OLD -->|"bridge used in production hurt;<br/>signal was shared demand"| NEW
+</pre>
+<p class="caption">Figure 7. Before and after.</p>
+</div>
+<table>
+<tr><th>Item</th><th>State</th></tr>
+<tr><td>Split design (flight part + rest)</td><td><span class="tested">TESTED</span>: no accuracy cost; big gains with correct flights for the main markets. Not yet in the pipeline code.</td></tr>
+<tr><td>Richer k: lags 0–3 days, weekend vs weekday, each market's own seasons</td><td><span class="tested">TESTED</span>: none beats the simple k per nationality or region; kept the simple formula (section 6.6)</td></tr>
+<tr><td>Rest model under-forecast (−3.7%)</td><td>Open: recompute the rest's trend features, or keep the reconciliation</td></tr>
+<tr><td>US, Saudi Arabia, Italy: flight part does not help</td><td>Open: smaller k or a wider range; Saudis come largely by road</td></tr>
+<tr><td>Launch response below k</td><td>Open: measured 5.2 per 100 on real launches; a launch range should reach down toward it</td></tr>
+<tr><td>Bridge and rate table (section 6.3)</td><td>Kept as a cross-check; the rate table's central values will be replaced by the barcode k when the split is adopted</td></tr>
+<tr><td>Restructuring of remaining wrong parts</td><td>Planned for the next session</td></tr>
+</table>
+
+</body>
+</html>

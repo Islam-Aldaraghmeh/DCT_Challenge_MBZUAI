@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flights to Hotels Simulator: Summary</title>
+<style>
+  @page { size: A4; margin: 12mm 13mm 12mm 13mm; }
+  body { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 10pt; line-height: 1.38; color: #111; max-width: 184mm; margin: 0 auto; }
+  h1 { font-size: 20pt; margin: 0 0 2pt 0; }
+  h2 { font-size: 13.5pt; margin: 14pt 0 5pt 0; border-bottom: 2px solid #333; padding-bottom: 2pt; break-after: avoid; }
+  p { margin: 5pt 0; }
+  .sub { color: #555; font-size: 9.5pt; }
+  .box { border: 1px solid #999; background: #f6f6f6; padding: 7pt 10pt; margin: 8pt 0; break-inside: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 5pt 0 7pt 0; font-size: 9.5pt; break-inside: avoid; }
+  th, td { border: 1px solid #bbb; padding: 3pt 5pt; vertical-align: top; text-align: left; }
+  th { background: #e9e9e9; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  .diagram { margin: 6pt 0 8pt 0; break-inside: avoid; }
+  .diagram .mermaid { display: flex; justify-content: center; }
+  .diagram svg { max-width: 100mm; height: auto; }
+  .caption { font-size: 9pt; color: #444; text-align: center; margin-top: 2pt; }
+  ul { margin: 4pt 0 4pt 18pt; padding: 0; }
+  li { margin: 2pt 0; }
+  pre.code { font-family: Menlo, Consolas, monospace; font-size: 9pt; background: #f4f4f4; border: 1px solid #ddd; padding: 6pt 8pt; white-space: pre-wrap; break-inside: avoid; margin: 5pt 0; }
+  .built { color: #146c2e; font-weight: bold; }
+  .tested { color: #1f4fa3; font-weight: bold; }
+  .planned { color: #8a4b00; font-weight: bold; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script>
+  mermaid.initialize({ startOnLoad: true, theme: "neutral", flowchart: { useMaxWidth: true, htmlLabels: true, curve: "basis" }, fontSize: 14 });
+</script>
+</head>
+<body>
+
+<h1>Flights to Hotels Simulator: the big picture</h1>
+<p class="sub">DCT Abu Dhabi track, ATP 2026. MBZUAI Analytics team. 4 Nov 2026. The short version of <i>architecture_description.pdf</i> (25 pages, all details and numbers). Every number here comes from a test we ran on the challenge data, scored on days the models never saw.</p>
+
+<h2>What it does</h2>
+<p>A planner changes the flight network (adds a route, cuts seats, changes flying days) and asks: <b>what happens to hotel demand in Abu Dhabi, for which nationalities, and when?</b> The system answers in three linked steps, and reports results as directions, rankings and ranges a planner can act on, not just single numbers.</p>
+
+<div class="diagram">
+<pre class="mermaid">
+flowchart TB
+  SCH["Flight schedule<br/>seats per route & day"] --> FM["1 · Flight model<br/>passengers per route & day"]
+  FM --> FP["2 · Flight part of hotel demand<br/>k × season × passengers"]
+  HIST["Hotel history"] --> REST["3 · Hotel model<br/>everything else"]
+  FP --> ARR["Hotel arrivals per nationality & day"]
+  REST --> ARR
+  ARR --> DEP["Departure model: guests in house"]
+  DEP --> OUT["Planner outputs: forecasts · scenarios · rankings · ranges"]
+</pre>
+<p class="caption">The pipeline. A flight scenario changes only step 2.</p>
+</div>
+
+<h2>The three pieces, in plain words</h2>
+<table>
+<tr><th>Piece</th><th>In</th><th>Out</th><th>How</th></tr>
+<tr><td><b>1. Flight model</b> <span class="built">BUILT</span></td><td>The schedule (seats per route and day), the calendar, each route's history</td><td>Point-to-point (P2P) passengers per route and day: the travellers whose trip ends in Abu Dhabi</td><td>P2P = seats × load factor × P2P share. Two gradient-boosted tree models forecast the two rates; seats come from the schedule. Also forecasts routes it has never seen, from their airline, city and schedule.</td></tr>
+<tr><td><b>2. Flight part</b> <span class="tested">TESTED</span></td><td>Passengers from each country</td><td>Hotel check-ins of that country's nationality caused by those flights</td><td>k × season × passengers. k (check-ins per extra passenger, e.g. UK 0.54, India 0.02) is measured from within-week timing: when a country's flights move from Tuesday to Thursday, do its hotel check-ins move too? Seasonal demand cannot fake that.</td></tr>
+<tr><td><b>3. Hotel models</b> <span class="built">BUILT</span></td><td>Hotel history per nationality and day (45 nationalities + UAE residents)</td><td>Arrivals ("everything else": guests via Dubai, by road, residents, other countries' flights) and guests in house</td><td>A tree model forecasts arrivals; a departure-rate model rolls guests forward day by day (guests = carried in − departures + arrivals). The departure model is also the competition's hotel deliverable.</td></tr>
+</table>
+<p>A <b>Forecaster</b> object holds all of this at one forecasting date, the last observed day. The same code forecasts the future and replays any past date for evaluation, with no access to anything after that date.</p>
+
+<h2>How good is it?</h2>
+<table>
+<tr><th>Question</th><th class="n">Ours</th><th class="n">Simple baseline</th><th>Reading</th></tr>
+<tr><td>Guests in house, total per day (the hotel deliverable; 6 past forecasts)</td><td class="n">3.0%</td><td class="n">4.3%</td><td>30% less error than the team's earlier rule</td></tr>
+<tr><td>Guests per nationality and day</td><td class="n">7.9%</td><td class="n">10.0%</td><td>21% less error</td></tr>
+<tr><td>Flight passengers per route and day (7 past forecasts)</td><td class="n">21.4%</td><td class="n">26.5%</td><td>19% less error than "same as last year"</td></tr>
+<tr><td>Flight passengers, all routes per month</td><td class="n">5.3%</td><td class="n">5.6%</td><td>about level: monthly totals are easy for a seasonal rule</td></tr>
+<tr><td>New routes, first 90 days (80 real launches, model trained before each)</td><td class="n">16.9%</td><td class="n">16.9%</td><td>as good as the airline's average; over-forecasts launches by ~8%</td></tr>
+<tr><td>Hotel arrivals per nationality and day, nothing known (7 past forecasts)</td><td class="n">24.8%</td><td class="n">28.0%</td><td>11% less error; per region and month the seasonal rule is as good</td></tr>
+<tr><td>UK arrivals per day with the flight part and correct flights</td><td class="n">19.1%</td><td class="n">25.7%</td><td>the potential once flights are forecast well</td></tr>
+</table>
+<p class="sub">Error = the total miss as a share of the total (WMAPE). The models win clearly at fine detail (route, nationality, day); at monthly totals simple seasonal rules are hard to beat, and we say so.</p>
+
+<h2>What makes it different</h2>
+<ul>
+<li><b>Flights are respected, not just correlated.</b> We found that the usual approach (learning the flight effect from how flights and hotels move together) mostly measures shared demand: when more people want to visit, planes and hotels fill together. Used on forecast flights, it made hotel forecasts slightly worse. So we split hotel demand into a <b>flight part</b>, with a rate measured from timing that demand cannot fake, and <b>everything else</b>. A scenario moves only the flight part, by exactly k × season × the change in passengers.</li>
+<li><b>Flight effect separated from season and events.</b> The season multiplies the rate (a summer passenger from Europe brings 0.43 of the hotel guests of an average one, a winter one 1.24). Eid, Ramadan and the F1 race are in the calendar of every model.</li>
+<li><b>Checked against real network changes.</b> 107 real route launches and exits: 9.5 extra check-ins per 100 extra passengers measured; our rates imply 10.0. Moving every event by six months (a placebo) gives 5–7, so we report ranges, not certainties.</li>
+<li><b>Built for decisions</b> <span class="planned">PLANNED</span>. Rankings (which markets give the most guests per seat added), direction (up or down), "no measurable effect" when a change is below the normal noise, how many days of data until an effect is certain, and the most similar real past cases for the planner to study. The planner decides; the system narrows and explains.</li>
+<li><b>No hindsight.</b> Every number the system uses is something we would have had on the forecasting day.</li>
+</ul>
+
+<h2>Worked example</h2>
+<pre class="code">A new daily London → Abu Dhabi route from 1 November, 200 seats a day.
+1. Flight model (new route, from the airline's profile and the schedule): ~133 extra UK passengers a day
+2. Flight part: k = 0.54 × winter 1.24 = 0.67 check-ins per passenger  →  ~89 extra UK arrivals a day
+3. Departure model: with stays of ~5 nights, roughly 450 extra UK guests in house on a typical night
+4. Stated with its limits: launches are over-forecast by ~8%; real launches measured below k (range given)</pre>
+
+<h2>Limits we state upfront</h2>
+<ul>
+<li>The flight part is about 18–23% of international hotel arrivals; one route's effect is often within its market's normal noise.</li>
+<li>Guests of other nationalities on a country's flights (e.g. Indians living in the UK) use an assumed rate the data cannot measure.</li>
+<li>No launch into a brand-new country exists in the data, so that case is untested; 12 nationalities without a direct route use their region's average rate.</li>
+<li>The flight part does not help for the US, Saudi Arabia or Italy (Saudis come largely by road).</li>
+</ul>
+
+<h2>Status</h2>
+<table>
+<tr><th>Built and verified</th><th>Tested, not yet in the code</th><th>Planned</th></tr>
+<tr><td>Data loading; flight model; hotel arrivals and departure models; flight-to-hotel measurements; Forecaster (fit any date); performance evaluation</td><td>The split (flight part + rest); flight effect rates from within-week timing</td><td>Scenario engine and levers; decision helpers; planner interface (the earlier version in <i>Old_Repo</i> has a working simulator and API as a fallback demo)</td></tr>
+</table>
+
+</body>
+</html>

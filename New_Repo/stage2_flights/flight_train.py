@@ -10,9 +10,10 @@ year before the cutoff. They carry about 95% of P2P; irregular, tiny and charter
 the scored models because their errors would dominate without saying anything about the model. The simulator
 model keeps every route, because a planner may edit any of them.
 
-A trained model is a dict: model, codes, routes, cutoff, horizon, anchored (and profiles, for new routes).
+A trained model is a dict: model, codes, profiles (for the airline-average baseline), routes, cutoff, horizon.
     trained = load_test_model()
     rows = forecast(trained, flights, origins=[pd.Timestamp("2025-10-01")], end=pd.Timestamp("2026-02-28"))
+    rows = apply_route_overrides(rows, {"Kuwait | Kuwait | Jazeera Airways": {"load_factor": 0.75}})   # planner
 """
 import pandas as pd
 
@@ -22,11 +23,12 @@ from stage1_load.load_flights import load_flights
 from stage2_flights import flight_features
 from stage2_flights.airlines import airline_profiles
 from stage2_flights.flight_baselines import all_baselines
-from stage2_flights.flight_model import FlightModel
+from stage2_flights.flight_model import MAX_LOAD_FACTOR, FlightModel
 
 TRAIN_STRIDE = 15                 # days between training forecast days (not a multiple of 7: they rotate through weekdays)
 REGULAR_MIN_DAYS_FLOWN = 120      # in the year before the cutoff
 REGULAR_MIN_P2P_PER_DAY = 30      # P2P passengers per flown day, same year
+ROUTE_OVERRIDES = {"load_factor": ("lf_hat", MAX_LOAD_FACTOR), "p2p_share": ("share_hat", 1.0)}   # key: (column, max)
 
 
 def select_regular_routes(flights, cutoff):
@@ -44,7 +46,7 @@ def select_regular_routes(flights, cutoff):
     return regular, per_route.sort_values("p2p", ascending=False)
 
 
-def train_flight_model(flights, cutoff, horizon, routes=None, exclude_routes=(), anchored=False):
+def train_flight_model(flights, cutoff, horizon, routes=None, exclude_routes=()):
     """
     Train on forecast days every 15 days up to the cutoff, with targets up to the cutoff only.
     routes:          train on these routes only (None = every route)
@@ -65,9 +67,9 @@ def train_flight_model(flights, cutoff, horizon, routes=None, exclude_routes=(),
     rows = flight_features.add_cold_start_rows(rows)
     print(f"training rows: {len(rows):,} ({rows['route'].nunique()} routes, {len(origins)} forecast days)")
 
-    model = FlightModel(anchored=anchored).fit(rows, profiles)
+    model = FlightModel().fit(rows)
     return {"model": model, "codes": codes, "profiles": profiles, "routes": routes, "cutoff": cutoff,
-            "horizon": horizon, "anchored": anchored}
+            "horizon": horizon}
 
 
 def forecast(trained, flights, origins, end=None, routes=None):
@@ -84,6 +86,46 @@ def forecast(trained, flights, origins, end=None, routes=None):
     predictions = trained["model"].predict(rows)
     baselines = all_baselines(rows, trained["profiles"])
     return pd.concat([rows, predictions, baselines], axis=1)
+
+
+def apply_route_overrides(rows, overrides):
+    """
+    A planner's own rates for some routes, mostly new ones (the model can only guess a route's first months from its
+    airline, city and schedule). `rows`: forecast(...) output. For example
+        {"Kuwait | Kuwait | Jazeera Airways":   {"load_factor": 0.75},
+         "India | Delhi | Air India Express":   {"load_factor": {"2025-12": 0.55, "2026-01": 0.70}, "p2p_share": 0.9}}
+    A number applies to every forecast day of the route; a {"YYYY-MM": value} dict only to those months (a ramp-up),
+    the other months keep the model's rate. lf_hat / share_hat are replaced and ratio_hat / p2p_hat recomputed.
+    """
+    rows = rows.copy()
+    month = rows["date"].dt.strftime("%Y-%m")
+    for route, override in overrides.items():
+        on_route = rows["route"] == route
+        if not on_route.any():
+            raise ValueError(f"route override {route!r}: not in the forecast (names look like 'Country | City | Airline')")
+        unknown_keys = set(override) - set(ROUTE_OVERRIDES)
+        if unknown_keys:
+            raise ValueError(f"route override {route!r}: unknown keys {sorted(unknown_keys)}; use {list(ROUTE_OVERRIDES)}")
+
+        for key, (column, largest) in ROUTE_OVERRIDES.items():
+            value = override.get(key)
+            if value is None:
+                continue
+            if isinstance(value, dict):
+                by_month = value
+            else:
+                by_month = {one_month: value for one_month in month[on_route].unique()}
+            for one_month, rate in by_month.items():
+                if not 0 <= rate <= largest:
+                    raise ValueError(f"route override {route!r}: {key} must be between 0 and {largest}")
+                in_month = on_route & (month == one_month)
+                if not in_month.any():
+                    raise ValueError(f"route override {route!r}: no forecast days in {one_month!r} (use 'YYYY-MM')")
+                rows.loc[in_month, column] = float(rate)
+
+        rows.loc[on_route, "ratio_hat"] = rows.loc[on_route, "lf_hat"] * rows.loc[on_route, "share_hat"]
+        rows.loc[on_route, "p2p_hat"] = rows.loc[on_route, "ratio_hat"] * rows.loc[on_route, "seats"]
+    return rows
 
 
 # =====================================================================

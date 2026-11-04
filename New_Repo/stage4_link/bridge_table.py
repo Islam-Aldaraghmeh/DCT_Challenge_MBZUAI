@@ -34,16 +34,19 @@ TRAIN_STRIDE = 7                  # days between the training forecast days of e
 DAY = pd.Timedelta(days=1)
 
 
-def hotel_errors(hotel):
+def hotel_errors(hotel, refits=REFITS, end=None):
     """Out-of-sample forecasts of every international series: one model per refit, forecasting weekly until
-    the next refit. Returns series, origin, date, arrivals, arrivals_hat."""
+    the next refit (the last one until `end`, default: the hotel data's end). Targets after `end` are not used.
+    Returns series, origin, date, arrivals, arrivals_hat."""
     international = hotel_arrivals_model.segment_of(hotel, "international")
-    end = international["date"].max()
+    if end is None:
+        end = international["date"].max()
+    end = pd.Timestamp(end)
     parts = []
-    for i, refit in enumerate(REFITS):
+    for i, refit in enumerate(refits):
         refit = pd.Timestamp(refit)
-        if i + 1 < len(REFITS):
-            stop = pd.Timestamp(REFITS[i + 1])
+        if i + 1 < len(refits):
+            stop = pd.Timestamp(refits[i + 1])
         else:
             stop = end
         origins = pd.date_range(refit + DAY, stop, freq=FORECAST_EVERY)
@@ -75,15 +78,20 @@ def own_surprise(daily, rows, own, lag):
     return surprise
 
 
+def build_bridge_table(hotel, flights, refits=REFITS, end=None):
+    """The table, from any hotel and flight data, refit dates and last target day (see hotel_errors)."""
+    daily = country_daily_p2p(flights)
+    table = hotel_errors(hotel, refits, end)
+    own = own_countries(daily.columns, set(table["series"]))
+    table["own_0"] = own_surprise(daily, table, own, lag=0)
+    table["own_1"] = own_surprise(daily, table, own, lag=1)
+    table["country"] = table["series"].map(own)
+    table["residual"] = table["arrivals"] - table["arrivals_hat"]
+    return table
+
+
 def load_bridge_table(force=False):
+    """The stage 4 table: all 5 refits, hotel data to 31 Jul 2025."""
     def build():
-        hotel = load_train()
-        daily = country_daily_p2p(load_flights())
-        table = hotel_errors(hotel)
-        own = own_countries(daily.columns, set(table["series"]))
-        table["own_0"] = own_surprise(daily, table, own, lag=0)
-        table["own_1"] = own_surprise(daily, table, own, lag=1)
-        table["country"] = table["series"].map(own)
-        table["residual"] = table["arrivals"] - table["arrivals_hat"]
-        return table
+        return build_bridge_table(load_train(), load_flights())
     return cache.cached("stage4/bridge_table", build, force=force)
