@@ -12,6 +12,33 @@ export const monthName = (iso: string) => MONTHS[Number(iso.slice(5, 7)) - 1];
 
 export const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
 
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const LONG_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+export const dayName = (iso: string) => DAY_NAMES[new Date(`${iso}T00:00:00Z`).getUTCDay()];
+
+export function addDays(iso: string, days: number) {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/** Two dates as one span: "1–7 Sep 2025", "29 Sep – 5 Oct 2025", "29 Dec 2025 – 4 Jan 2026". */
+export function spanText(first: string, last: string) {
+  const [y1, m1, d1] = first.split("-").map(Number);
+  const [y2, m2, d2] = last.split("-").map(Number);
+  if (y1 !== y2) return `${shortDate(first)} – ${shortDate(last)}`;
+  if (m1 !== m2) return `${d1} ${MONTHS[m1 - 1]} – ${d2} ${MONTHS[m2 - 1]} ${y2}`;
+  return `${d1}–${d2} ${MONTHS[m2 - 1]} ${y2}`;
+}
+
+/** What one chart point covers, in words: "Mon 1 Sep 2025" / "Week 37: 8–14 Sep 2025" / "September 2025". */
+export function periodText(start: string, period: Period) {
+  if (period === "day") return `${dayName(start)} ${shortDate(start)}`;
+  if (period === "week") return `Week ${isoWeek(start)}: ${spanText(start, addDays(start, 6))}`;
+  return `${LONG_MONTHS[Number(start.slice(5, 7)) - 1]} ${start.slice(0, 4)}`;
+}
+
 /** ISO week number of a YYYY-MM-DD date (the backend labels weeks the same way). */
 export function isoWeek(iso: string) {
   const date = new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))));

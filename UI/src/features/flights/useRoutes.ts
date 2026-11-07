@@ -24,6 +24,25 @@ export function useCountries() {
   return countries;
 }
 
+/** The country as the data spells it, matched without regard to case or surrounding spaces. */
+export function knownCountry(name: string, countries: CountryInfo[]) {
+  const wanted = name.trim().toLowerCase();
+  return countries.find((country) => country.country.toLowerCase() === wanted);
+}
+
+/**
+ * Where a row's country sits: its region (from the flight data; for a country new to the data, the region the
+ * planner picked) and whether the hotel data has it. noHotelData is null while the country list is loading.
+ */
+export function countryFacts(country: string, countries: CountryInfo[], pickedRegion?: string | null) {
+  if (countries.length === 0) return { region: pickedRegion ?? null, noHotelData: null };
+  const known = knownCountry(country, countries);
+  if (known) return { region: known.region, noHotelData: !known.market };
+  return { region: pickedRegion ?? null, noHotelData: true };
+}
+
+export const noHotelDataNote = (region: string | null) => `No hotel data: arrivals allocated to ${region ?? "its region"}`;
+
 /** Routes grouped by region, regions in a fixed order. */
 export const REGION_ORDER = ["Gulf", "Middle East & Africa", "South Asia", "Western Europe", "Eastern Europe & Turkey", "Russia & CIS", "East Asia & Pacific", "Americas"];
 

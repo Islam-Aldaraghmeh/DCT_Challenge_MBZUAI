@@ -4,7 +4,47 @@
 .tabs { display: flex; gap: 6px; padding: 0 22px 10px; border-bottom: 1px solid var(--line); align-items: center; }
 .tab { padding: 7px 12px; border-radius: 999px; border: 0; background: transparent; font-size: 15px; color: var(--grey); }
 .tab.on { background: var(--tint); color: var(--violet); font-weight: 700; }
-.find { margin-left: auto; height: 34px; border-radius: 999px; border: 1px solid var(--line); padding: 0 12px; width: 150px; }
+.find { margin-left: auto; height: 34px; border-radius: 999px; border: 1px solid var(--line); padding: 0 12px; flex: 0 1 150px; min-width: 90px; }
+
+/* undo / redo, at the top of the History tab */
+.undo-redo { display: flex; gap: 8px; }
+.undo-redo button { height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--violet); font-size: 15px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+.undo-redo button span { font-size: 20px; line-height: 1; }
+.undo-redo button:hover:not(:disabled) { background: var(--tint); border-color: var(--lav); }
+.undo-redo button:disabled { color: var(--line); cursor: default; }
+
+/* the History tab */
+.history { padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 10px; }
+.history ol { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.hist { width: 100%; display: grid; grid-template-columns: 34px 1fr; gap: 8px; text-align: left; padding: 10px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+.hist:hover:not(:disabled) { border-color: var(--violet); background: var(--tint); }
+.hist.current { border: 2px solid var(--violet); cursor: default; }
+.hist.undone { opacity: 0.5; border-style: dashed; }
+.hist-n { font-weight: 700; color: var(--grey); text-align: center; padding-top: 2px; white-space: nowrap; font-size: 14px; }
+.hist-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hist-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.hist-top b { font-size: 15px; }
+.hist-kind { font-size: 11px; font-weight: 700; border-radius: 5px; padding: 1px 6px; background: var(--tint); color: var(--violet); }
+.hist-kind.add { background: var(--good-soft); color: var(--good); }
+.hist-kind.edit { background: var(--normal-soft); color: var(--normal-ink); }
+.hist-kind.remove { background: var(--bad-soft); color: var(--bad); }
+.hist-detail { font-size: 15px; }
+.hist-detail .bigger { color: var(--good); font-weight: 700; }
+.hist-detail .smaller { color: var(--bad); font-weight: 700; }
+.hist-go { font-size: 12px; color: var(--violet); margin-top: 2px; }
+.hist.current .hist-go { font-weight: 700; }
+/* several changes in a row to one route: one card, the changes in a dropdown */
+.hist-group { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); overflow: hidden; }
+.hist-group.current { border: 2px solid var(--violet); }
+.hist-group.undone { opacity: 0.5; border-style: dashed; }
+.hist-group-head { width: 100%; display: grid; grid-template-columns: 34px 1fr auto; gap: 8px; align-items: center; padding: 10px; border: 0; background: transparent; text-align: left; color: var(--ink); }
+.hist-group-head:hover { background: var(--tint); }
+.hist-count { font-size: 13px; color: var(--violet); font-weight: 700; white-space: nowrap; }
+.chev { display: inline-block; transition: transform 0.15s; }
+.chev.open { transform: rotate(180deg); }
+.hist-group-body { display: flex; flex-direction: column; gap: 4px; padding: 0 8px 8px 8px; }
+.hist.inner { border-radius: 10px; background: var(--page); border-color: transparent; }
+.hist.inner.current { border: 2px solid var(--violet); background: var(--bg); }
 
 /* the limited scrolling window: everything between the tabs and the fixed run bar */
 .scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
@@ -27,12 +67,19 @@
 .name b { display: block; font-size: 17px; }
 .name span { font-size: 13px; color: var(--grey); }
 .row .num { font-weight: 700; text-align: center; }
+/* a new route: a tiny yellow box next to the city (beats `.name span`) */
+.new-route, .name .new-route { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 5px; background: var(--yellow-soft); color: var(--yellow-ink); font-size: 11px; font-weight: 700; line-height: 1.4; vertical-align: middle; white-space: nowrap; }
+/* a country without hotel data: one line under the card, under the route name */
+.no-data-note { font-size: 12px; color: var(--yellow-ink); }
+.row .no-data-note { grid-column: 2 / -1; margin-top: -6px; }
 .dates-summary { font-size: 13px; color: var(--grey); white-space: nowrap; }
 .link { background: none; border: 0; padding: 0; font: inherit; color: inherit; font-weight: inherit; text-decoration: underline; text-decoration-color: var(--lav); text-underline-offset: 3px; cursor: pointer; }
 
 /* the settings pop-up */
 .dl { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 10px; font-size: 15px; }
 .dl.top { align-items: start; }
+.dl > span:first-child { font-weight: 700; color: var(--ink); }      /* the setting's name: Seats per day, Days, Dates… */
+.link.danger { color: var(--bad); text-decoration-color: var(--bad); }
 .days { display: flex; gap: 5px; }
 .days button { width: 30px; height: 30px; border-radius: 8px; border: 1.5px solid var(--violet); background: #fff; color: var(--violet); font-weight: 700; }
 .days button.on { background: var(--violet); color: #fff; }
@@ -67,7 +114,7 @@
 .newroute h3 { font-size: 20px; }
 .fields { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 .fields label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--grey); }
-.fields input { height: 40px; border: 1.5px solid var(--line); border-radius: 10px; padding: 0 12px; font-size: 16px; color: var(--ink); }
+.fields input, .fields select { height: 40px; border: 1.5px solid var(--line); border-radius: 10px; padding: 0 12px; font-size: 16px; color: var(--ink); background: #fff; }
 
 .allv { padding: 10px 18px 24px; display: flex; flex-direction: column; gap: 10px; }
 .allsum { font-size: 14px; color: var(--grey); }
@@ -82,3 +129,28 @@
 .rchip i em { display: block; height: 100%; border-radius: 3px; background: var(--blue-soft); }
 .rchip > span { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--grey); }
 .plus { width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--lav); background: #fff; color: var(--violet); font-weight: 700; }
+.hist-group.undone .hist.undone { opacity: 1; }
+
+/* region → country ▾ → city ▾ → airline (All routes and Add a change) */
+.tree { display: flex; flex-direction: column; gap: 4px; }
+.tree-region { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.tree-row { width: 100%; display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--ink); text-align: left; }
+.tree-row:hover { border-color: var(--violet); background: var(--tint); }
+.tree-row b { font-size: 16px; }
+.tree-row em { margin-left: auto; font-style: normal; font-size: 13px; color: var(--grey); white-space: nowrap; }
+.tree-row .chev { color: var(--violet); font-size: 13px; width: 12px; transition: transform 0.15s; }
+.tree-row .chev.open { transform: rotate(90deg); }
+.tree-changed { font-size: 11px; font-weight: 700; color: var(--violet); background: var(--tint); border-radius: 5px; padding: 1px 6px; }
+.tree-city { margin-left: 18px; display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.tree-row.city { padding: 7px 10px; }
+.tree-row.city b { font-size: 15px; }
+.tree-leaves { margin-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.tree-leaf { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; background: var(--page); }
+.tree-leaf.ch { background: var(--tint); box-shadow: inset 0 0 0 1px var(--violet); }
+.tree-leaf .tree-name { font-size: 15px; font-weight: 700; text-align: left; }
+.tree-leaf small { flex: 1; font-size: 12px; color: var(--grey); text-align: right; }
+.tree-pick { width: 100%; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 2px 0; text-align: left; color: var(--ink); }
+.tree-pick b { font-size: 15px; }
+.tree-pick:hover b { color: var(--violet); text-decoration: underline; }
+.tree-none { padding: 10px; }
+.picker-find { margin-left: 0; width: 100%; flex: none; height: 40px; font-size: 16px; }

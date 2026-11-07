@@ -1,6 +1,7 @@
 /** The scenario a planner builds: a list of flight rows (each becomes one backend edit when switched on),
  *  per-route settings, and what the stage shows. Pure data + a reducer; no React here. */
 import type { Breakdown, Edit, EditType, Period, RouteOverride, ScenarioRequest, ScenarioResponse } from "../api/types";
+import { dropUndone, goTo, record, startHistory, type History } from "./history";
 
 export interface FlightRow {
   id: string;
@@ -16,6 +17,7 @@ export interface FlightRow {
   end: string;
   on: boolean;                   // switched off rows are kept but not sent
   isNew: boolean;                // new_route
+  region?: string | null;        // new_route from a country not in the data: the region the planner picked for it
 }
 
 export interface ViewSettings { period: Period; breakdown: Breakdown; showRange: boolean }
@@ -33,12 +35,13 @@ export interface ScenarioState {
   panelHidden: boolean;          // the flight panel folded away
   window: { start: string; end: string };
   forecastDate: string;
+  history: History;              // every change to rows / settings, for undo, redo and restoring a point
 }
 
 export const initialState: ScenarioState = {
   rows: [], overrides: {}, view: { period: "week", breakdown: "all", showRange: true }, result: null, resultHash: null,
   running: false, error: null, openRoute: null, editingRow: null, panelHidden: false,
-  window: { start: "2025-08-01", end: "2026-02-28" }, forecastDate: "2025-07-31",
+  window: { start: "2025-08-01", end: "2026-02-28" }, forecastDate: "2025-07-31", history: startHistory({ rows: [], overrides: {} }),
 };
 
 export type Action =
@@ -54,16 +57,35 @@ export type Action =
   | { type: "editRow"; id: string | null }
   | { type: "hidePanel"; hidden: boolean }
   | { type: "setWindow"; start: string; end: string; forecastDate: string }
-  | { type: "load"; rows: FlightRow[]; overrides: Record<string, RouteOverride> };
+  | { type: "load"; rows: FlightRow[]; overrides: Record<string, RouteOverride>; label: string }
+  | { type: "restore"; index: number };              // undo / redo / go back to a point in the history
 
+/** Applies the action, then records it in the history if it changed the rows or their settings. */
 export function reducer(state: ScenarioState, action: Action): ScenarioState {
+  if (action.type === "restore") {
+    const entry = state.history.entries[action.index];
+    if (!entry || action.index === state.history.at) return state;
+    const { rows, overrides } = entry.snapshot;
+    const editingRow = rows.some((row) => row.id === state.editingRow) ? state.editingRow : null;
+    return { ...state, rows, overrides, editingRow, history: goTo(state.history, action.index) };
+  }
+  const next = apply(state, action);
+  if (next.rows === state.rows && next.overrides === state.overrides) return next;
+  const mergeKey = action.type === "updateRow" ? `row:${action.id}:${Object.keys(action.patch).sort()}`
+    : action.type === "setOverride" ? `settings:${action.route}:${Object.keys(action.override).sort()}` : null;
+  const history = record(state.history, { rows: state.rows, overrides: state.overrides }, { rows: next.rows, overrides: next.overrides },
+    mergeKey, action.type === "load" ? action.label : undefined);
+  return { ...next, history };
+}
+
+function apply(state: ScenarioState, action: Exclude<Action, { type: "restore" }>): ScenarioState {
   switch (action.type) {
     case "addRow": return { ...state, rows: [...state.rows, action.row] };
     case "updateRow": return { ...state, rows: state.rows.map((row) => (row.id === action.id ? { ...row, ...action.patch } : row)) };
     case "removeRow": return { ...state, rows: state.rows.filter((row) => row.id !== action.id), editingRow: null };
     case "setOverride": return { ...state, overrides: { ...state.overrides, [action.route]: { ...state.overrides[action.route], ...action.override } } };
     case "setView": return { ...state, view: { ...state.view, ...action.view } };
-    case "runStarted": return { ...state, running: true, error: null };
+    case "runStarted": return { ...state, running: true, error: null, history: dropUndone(state.history) };   // a run makes the undone changes final
     case "runFinished": return { ...state, running: false, result: action.result, resultHash: action.hash };
     case "runFailed": return { ...state, running: false, error: action.error };
     case "openRoute": return { ...state, openRoute: action.route };

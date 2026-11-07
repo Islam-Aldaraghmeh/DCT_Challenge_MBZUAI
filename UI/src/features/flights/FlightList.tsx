@@ -6,22 +6,27 @@ import { RouteRow } from "./RouteRow";
 import { FlightSettings } from "./FlightSettings";
 import { AddChange } from "./AddFlights";
 import { AllRoutes } from "./AllRoutes";
-import { groupByRegion, useRoutes } from "./useRoutes";
+import { HistoryList } from "./HistoryList";
+import { useUndoKeys } from "./UndoRedo";
+import { countryFacts, groupByRegion, useCountries, useRoutes } from "./useRoutes";
 import "./flights.css";
 
-type Tab = "changed" | "all";
+type Tab = "changed" | "all" | "history";
 
-/** The left panel: the planner's flight changes (one card each, click for its settings) or every current route.
+/** The left panel: the planner's flight changes (one card each, click for its settings), every current route, or the
+ *  history of changes (undo / redo / go back to a point).
  *  The list scrolls inside a fixed window; Run simulation stays fixed at the bottom. */
 export function FlightList() {
-  const { state, dispatch, run, isStale } = useScenario();
+  const { state, run, isStale } = useScenario();
   const routes = useRoutes();
+  const countries = useCountries();
   const [tab, setTab] = useState<Tab>("changed");
   const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState("");
+  useUndoKeys();
 
   const shownRows = state.rows.filter((row) => `${row.city} ${row.country} ${row.airline}`.toLowerCase().includes(search.toLowerCase()));
-  const groups = groupByRegion(shownRows.map((row) => ({ ...row, region: routes.find((r) => r.route === row.route)?.region ?? null })));
+  const groups = groupByRegion(shownRows.map((row) => ({ ...row, region: countryFacts(row.country, countries, row.region).region })));
   const hasEdits = state.rows.some((row) => row.on);
   const editing = state.rows.find((row) => row.id === state.editingRow);
 
@@ -30,21 +35,23 @@ export function FlightList() {
       <div className="flights-head">
         <h2>Scenario</h2>
         <Button onClick={() => setAdding(true)}>+ Add a change</Button>
-        <button className="pill" onClick={() => dispatch({ type: "hidePanel", hidden: true })}>Hide</button>
       </div>
       <div className="tabs">
         <button className={`tab${tab === "changed" ? " on" : ""}`} onClick={() => setTab("changed")}>Changes ({state.rows.length})</button>
-        <button className={`tab${tab === "all" ? " on" : ""}`} onClick={() => setTab("all")}>All current routes ({routes.length})</button>
-        <input className="find" placeholder="Find a route" value={search} onChange={(event) => setSearch(event.target.value)} />
+        <button className={`tab${tab === "all" ? " on" : ""}`} onClick={() => setTab("all")}>All routes ({routes.length})</button>
+        <button className={`tab${tab === "history" ? " on" : ""}`} onClick={() => setTab("history")}>History ({state.history.entries.length - 1})</button>
+        {tab !== "history" && <input className="find" placeholder="Find a route" value={search} onChange={(event) => setSearch(event.target.value)} />}
       </div>
 
       <div className="scroll">
-        {tab === "all" ? (
+        {tab === "history" ? (
+          <HistoryList />
+        ) : tab === "all" ? (
           <AllRoutes search={search} />
         ) : state.rows.length === 0 ? (
           <div className="empty">
             <h1>What if the flights change?</h1>
-            <p>Edit a route, switch one off or add a new one, and see what it does to hotel guests in Abu Dhabi.</p>
+            <p>Try add a change and find out.</p>
             <Button onClick={() => setAdding(true)}>+ Add a change</Button>
           </div>
         ) : (

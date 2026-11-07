@@ -17,7 +17,7 @@ export function SaveLoad() {
   const load = async (file: File | undefined) => {
     if (!file) return;
     const data = JSON.parse(await file.text());
-    dispatch({ type: "load", rows: data.rows ?? [], overrides: data.overrides ?? {} });
+    dispatch({ type: "load", rows: data.rows ?? [], overrides: data.overrides ?? {}, label: `Loaded ${file.name}` });
   };
 
   return (

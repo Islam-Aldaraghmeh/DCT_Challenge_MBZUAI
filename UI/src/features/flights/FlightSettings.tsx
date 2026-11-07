@@ -6,7 +6,7 @@ import { Stepper } from "../../components/ui/Stepper";
 import { Switch } from "../../components/ui/Switch";
 import { WEEKDAYS } from "../../lib/dates";
 import { pct } from "../../lib/format";
-import { useRoutes } from "./useRoutes";
+import { countryFacts, noHotelDataNote, useCountries, useRoutes } from "./useRoutes";
 
 const OTHERS: { key: Others; label: string; text: string }[] = [
   { key: "region", label: "Region estimate", text: "Other nationalities on these flights counted at the region's median conversion rate, spread by the country's resident mix (assumed)." },
@@ -19,6 +19,7 @@ export function FlightSettings({ row }: { row: FlightRow }) {
   const { state, dispatch } = useScenario();
   const routes = useRoutes();
   const usual = routes.find((route) => route.route === row.route);
+  const facts = countryFacts(row.country, useCountries(), row.region);
   const override = state.overrides[row.route] ?? {};
   const others = override.others ?? "none";
   const update = (patch: Partial<FlightRow>) => dispatch({ type: "updateRow", id: row.id, patch });
@@ -35,7 +36,11 @@ export function FlightSettings({ row }: { row: FlightRow }) {
     <div className="picker" onClick={close}>
       <div className="pbox settings" onClick={(event) => event.stopPropagation()}>
         <div className="pbox-head">
-          <div><h2>{row.city}{row.isNew && <span className="tag">NEW</span>}</h2><p className="muted">{row.country} · {row.airline}</p></div>
+          <div>
+            <h2>{row.city}{row.isNew && <span className="new-route">new route</span>}</h2>
+            <p className="muted">{row.country} · {row.airline}</p>
+            {facts.noHotelData && <p className="no-data-note">{noHotelDataNote(facts.region)}</p>}
+          </div>
           <Switch on={row.on} onChange={(on) => update({ on })} />
           <button className="x" onClick={close}>✕ Close</button>
         </div>
@@ -102,7 +107,7 @@ export function FlightSettings({ row }: { row: FlightRow }) {
         )}
 
         <div className="pfoot">
-          <button className="link" onClick={() => dispatch({ type: "removeRow", id: row.id })}>Remove this flight</button>
+          <button className="link danger" onClick={() => dispatch({ type: "removeRow", id: row.id })}>Remove this flight</button>
           <span className="spacer" />
           <Button onClick={close}>Done</Button>
         </div>

@@ -1,6 +1,12 @@
-.simulator { display: grid; grid-template-columns: minmax(440px, 38%) 1fr; height: 100%; overflow: hidden; }
-.simulator.folded { grid-template-columns: auto 1fr; }
-.show-panel { align-self: start; margin: 18px 0 0 16px; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--violet); font-weight: 700; white-space: nowrap; }
+/* Simulator: the scenario panel slides shut to the left; the arrow rides on its border. */
+.simulator { display: grid; grid-template-columns: max(440px, 38%) 1fr; grid-template-rows: minmax(0, 1fr); height: 100%; overflow: hidden; transition: grid-template-columns 0.25s ease; }
+.simulator.folded { grid-template-columns: 0px 1fr; }
+.panel-slot { grid-column: 1; grid-row: 1; min-width: 0; overflow: hidden; }
+.panel-slot > .flights { min-width: 440px; }                 /* while sliding, the panel is cut off, not squeezed */
+.simulator.folded .panel-slot { visibility: hidden; transition: visibility 0s 0.25s; }   /* out of the tab order once shut */
+.simulator > .stage { grid-column: 2; grid-row: 1; min-width: 0; }
+.simulator > .panel-toggle { grid-column: 2; grid-row: 1; align-self: center; justify-self: start; z-index: 14; }
+@media (prefers-reduced-motion: reduce) { .simulator { transition: none; } }
 .page { padding: 30px 60px; display: flex; flex-direction: column; gap: 18px; overflow: auto; background: var(--bg); height: 100%; }
 .page h1 { font-size: 40px; }
 .page .sub { font-size: 20px; color: var(--grey); margin-top: -10px; }

@@ -1,0 +1,17 @@
+/* A slim tab that sits on the panel's border (half on each side); folded, it hangs from the screen edge. */
+.panel-toggle {
+  width: 22px; height: 52px; padding: 0; margin-left: -11px;
+  display: grid; place-items: center;
+  border: 1px solid var(--line); border-radius: 11px; background: var(--bg); color: var(--violet);
+  box-shadow: 0 2px 8px rgba(20, 16, 43, 0.08);
+  transition: margin-left 0.25s ease, border-radius 0.25s ease, background 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+.panel-toggle:hover { background: var(--tint); border-color: var(--lav); box-shadow: 0 3px 12px rgba(20, 16, 43, 0.14); }
+.panel-toggle:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+.panel-toggle svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.25s ease; }
+.panel-toggle.folded { margin-left: 0; border-left-color: transparent; border-radius: 0 11px 11px 0; }
+.panel-toggle.folded svg { transform: rotate(180deg); }
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-toggle, .panel-toggle svg { transition: none; }
+}

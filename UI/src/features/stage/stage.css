@@ -2,8 +2,10 @@
 .stage-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .stage-head h2 { font-size: 26px; flex: 1; }
 .stage-head .year { font-weight: 400; color: var(--grey); margin-left: 10px; }
-.viewmenu { display: flex; align-items: center; gap: 10px; font-size: 14px; }
-.viewmenu .toggle { display: inline-flex; align-items: center; gap: 8px; color: var(--grey); cursor: pointer; }
+.viewmenu { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 14px; }
+/* the granularity and breakdown switches: big enough to read at a glance */
+.viewmenu .segmented button { font-size: 18px; padding: 6px 16px; }
+.viewmenu .toggle { font-size: 16px; white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; color: var(--grey); cursor: pointer; }
 .stale { font-size: 14px; color: var(--grey); }
 .error { font-size: 14px; color: var(--bad); }
 .blank { flex: 1; min-height: 300px; border-radius: 16px; background: var(--tint); display: grid; place-items: center; color: var(--grey); font-size: 20px; text-align: center; }
@@ -14,12 +16,32 @@
 .case { padding: 5px 12px; border-radius: 10px; font-weight: 700; }
 .case.w { background: var(--bad-soft); color: var(--bad); }
 .case.e { background: var(--normal-soft); color: var(--normal-ink); }
-.effect { width: 100%; height: auto; display: block; }
+/* the chart: drawn at real pixel size; a hover tip per bar */
+.effect-box { position: relative; min-width: 0; flex-shrink: 0; }
+.effect { display: block; overflow: visible; }
+.effect .grid { stroke: var(--tint); }
+.effect .zero { stroke: var(--grey); stroke-width: 1.5; }
+.effect .bar { fill: var(--blue-soft); }
+.effect .bar.hot { fill: var(--blue); }
+.effect .col-hot { fill: var(--tint); }
+.effect .hit { fill: transparent; }
+.chart-tip { position: absolute; transform: translate(-50%, -100%); z-index: 5; pointer-events: none; display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); box-shadow: 0 6px 20px rgba(20, 16, 43, 0.14); font-size: 14px; line-height: 1.3; white-space: nowrap; }
+.chart-tip .tip-group { font-size: 12px; color: var(--grey); text-transform: uppercase; letter-spacing: 0.06em; }
+.chart-tip .tip-head { font-size: 13px; color: var(--grey); }
+.chart-tip .tip-number { font-size: 44px; font-weight: 700; line-height: 1; color: var(--normal-ink); margin-top: 2px; }
+.chart-tip .tip-number.neg { color: var(--bad); }
+.chart-tip .tip-words { font-size: 15px; font-weight: 700; color: var(--ink); }
+.chart-tip .tip-range { font-size: 13px; color: var(--grey); }
+/* daily view: one week at a time */
+.pager { display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 16px; }
+.pager button:disabled { opacity: 0.4; cursor: default; }
 .foot { font-size: 12px; color: var(--grey); }
 .multiples { display: flex; flex-direction: column; gap: 6px; }
 .multiple { display: grid; grid-template-columns: 1fr 130px; align-items: center; gap: 10px; }
-.multiple b { font-size: 20px; text-align: right; display: flex; flex-direction: column; }
-.multiple b small { font-size: 12px; font-weight: 400; color: var(--grey); }
+.multiples { gap: 28px; }
+.multiple { grid-template-columns: 1fr 150px; }
+.multiple b { font-size: 32px; text-align: right; display: flex; flex-direction: column; }
+.multiple b small { font-size: 16px; font-weight: 400; color: var(--grey); }
 .multiple b.good { color: var(--good); } .multiple b.bad { color: var(--bad); }
 
 .rcard { position: absolute; inset: 0; background: #fff; z-index: 12; padding: 20px 28px; display: flex; flex-direction: column; gap: 10px; overflow: auto; box-shadow: -20px 0 40px rgba(20,16,43,0.08); }
