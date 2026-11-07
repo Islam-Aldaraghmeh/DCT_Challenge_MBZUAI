@@ -1,0 +1,43 @@
+/** Every call to the backend, one function each. Relative URLs: Vite proxies /api to :8000. */
+import type { CountryInfo, HealthResponse, RankRow, ReportResponse, RouteCard, RouteInfo, ScenarioRequest, ScenarioResponse, WhyResponse } from "./types";
+
+async function get<T>(url: string): Promise<T> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(await errorText(response));
+  return response.json();
+}
+
+async function post<T>(url: string, body: unknown): Promise<T> {
+  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(await errorText(response));
+  return response.json();
+}
+
+async function errorText(response: Response) {
+  try {
+    const data = await response.json();
+    return typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+  } catch {
+    return `${response.status} ${response.statusText}`;
+  }
+}
+
+export const api = {
+  health: () => get<HealthResponse>("/api/health"),
+  routes: () => get<RouteInfo[]>("/api/routes"),
+  countries: () => get<CountryInfo[]>("/api/countries"),
+  routeCard: (route: string) => get<RouteCard>(`/api/route?route=${encodeURIComponent(route)}`),
+  rank: (start?: string, end?: string) => {
+    const query = new URLSearchParams();
+    if (start) query.set("start", start);
+    if (end) query.set("end", end);
+    return get<RankRow[]>(`/api/rank?${query}`);
+  },
+  why: (route: string, versus?: string) => {
+    const query = new URLSearchParams({ route });
+    if (versus) query.set("versus", versus);
+    return get<WhyResponse>(`/api/why?${query}`);
+  },
+  scenario: (request: ScenarioRequest) => post<ScenarioResponse>("/api/scenario", request),
+  report: (request: ScenarioRequest) => post<ReportResponse>("/api/report", request),
+};

@@ -1,0 +1,22 @@
+/* The palette and type of the design mock (simulator_v5): change a colour here, it changes everywhere. */
+:root {
+  --violet: #4c17d0;
+  --blue: #0d5cff;
+  --blue-soft: #8ab0ff;
+  --aqua: #14f0cc;
+  --lav: #a88be8;
+  --ink: #14102b;
+  --grey: #5e5a75;
+  --line: #e4e0f5;
+  --tint: #f3f1ff;
+  --bg: #ffffff;
+  --page: #eceaf6;
+  --good: #12a150;
+  --good-soft: #e2f6ea;
+  --bad: #d9363e;
+  --bad-soft: #fbe2e3;
+  --normal-soft: #e3ebff;
+  --normal-ink: #2f6bf0;
+  --font: "PT Sans Narrow", "Arial Narrow", system-ui, sans-serif;
+  --radius: 14px;
+}

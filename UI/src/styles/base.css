@@ -1,0 +1,22 @@
+@import "./tokens.css";
+
+* { box-sizing: border-box; margin: 0; }
+html, body, #root { height: 100%; }
+body { font-family: var(--font); background: var(--page); color: var(--ink); font-size: 16px; }
+button { font: inherit; cursor: pointer; }
+input, select { font: inherit; }
+
+/* shared small classes */
+.muted { color: var(--grey); }
+.pill {
+  height: 36px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg);
+  display: inline-flex; align-items: center; gap: 8px; font-size: 16px; color: var(--grey);
+}
+.pill b { color: var(--ink); }
+.tag { font-size: 12px; font-weight: 700; color: var(--violet); background: var(--tint); border-radius: 6px; padding: 1px 6px; margin-left: 6px; }
+.provenance { font-size: 12px; border-radius: 6px; padding: 1px 6px; font-weight: 700; }
+.provenance.measured { background: #e2f6ea; color: #12a150; }
+.provenance.modelled { background: #e3ebff; color: #2f6bf0; }
+.provenance.assumed { background: #fff3d6; color: #a86b00; }
+.provenance.planner { background: var(--tint); color: var(--violet); }
+.provenance.provisional { background: #f0f0f0; color: #666; }
