@@ -1,5 +1,5 @@
 /** Every call to the backend, one function each. Relative URLs: Vite proxies /api to :8000. */
-import type { CountryInfo, Edit, HealthResponse, MoneyRequest, MoneyResponse, Period, PlanRequest, PlanResponse, PrecedentsResponse, RankRow, RevealResponse, TrustResponse, ReportResponse, RouteCard, RouteInfo, ScenarioRequest, ScenarioResponse, WhyResponse } from "./types";
+import type { AverageStayResponse, CountryInfo, DecisionMetricsResponse, Edit, EvalsResponse, EvidenceResponse, GuestNightsResponse, HealthResponse, MoneyRequest, MoneyResponse, Period, PlanRequest, PlanResponse, PrecedentsResponse, RankRow, RevealResponse, TrustResponse, ReportResponse, RouteCard, RouteInfo, ScenarioRequest, ScenarioResponse, WhyResponse } from "./types";
 
 async function get<T>(url: string): Promise<T> {
   const response = await fetch(url);
@@ -25,7 +25,7 @@ async function errorText(response: Response) {
 export const api = {
   health: () => get<HealthResponse>("/api/health"),
   routes: () => get<RouteInfo[]>("/api/routes"),
-  countries: () => get<CountryInfo[]>("/api/countries"),
+  countries: (all = false) => get<CountryInfo[]>(all ? "/api/countries?all=true" : "/api/countries"),
   routeCard: (route: string) => get<RouteCard>(`/api/route?route=${encodeURIComponent(route)}`),
   rank: (start?: string, end?: string) => {
     const query = new URLSearchParams();
@@ -40,9 +40,14 @@ export const api = {
   },
   scenario: (request: ScenarioRequest) => post<ScenarioResponse>("/api/scenario", request),
   report: (request: ScenarioRequest) => post<ReportResponse>("/api/report", request),
+  evidence: (request: ScenarioRequest) => post<EvidenceResponse>("/api/evidence", request),
+  guestNights: (request: ScenarioRequest) => post<GuestNightsResponse>("/api/guest_nights", request),
+  averageStay: () => get<AverageStayResponse>("/api/average_stay"),
   plan: (request: PlanRequest) => post<PlanResponse>("/api/plan", request),
   precedents: (edit: Edit) => post<PrecedentsResponse>("/api/precedents", edit),
   money: (request: MoneyRequest) => post<MoneyResponse>("/api/money", request),
   trust: () => get<TrustResponse>("/api/trust"),
+  decisionMetrics: () => get<DecisionMetricsResponse>("/api/decision_metrics"),
+  evals: () => get<EvalsResponse>("/api/evals"),
   reveal: (group = "all", period: Period = "week") => get<RevealResponse>(`/api/reveal?${new URLSearchParams({ group, period })}`),
 };

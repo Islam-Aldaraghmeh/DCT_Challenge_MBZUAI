@@ -19,7 +19,7 @@ export function useCountries() {
   const [countries, setCountries] = useState<CountryInfo[]>(countriesCache ?? []);
   useEffect(() => {
     if (countriesCache) return;
-    api.countries().then((data) => { countriesCache = data; setCountries(data); }).catch(() => setCountries([]));
+    api.countries(true).then((data) => { countriesCache = data; setCountries(data); }).catch(() => setCountries([]));
   }, []);
   return countries;
 }

@@ -226,7 +226,8 @@ class Forecaster:
     # Forecasting hotel arrivals with the additive structure
     # -----------------------------------------------------------------
 
-    def forecast_routes(self, date=None, flight_model=None, route_overrides=None, edits=None):
+    def forecast_routes(self, date=None, flight_model=None, route_overrides=None, edits=None,
+                        added_seat_fill=schedule.ADDED_SEAT_FILL, new_route_factor=flight_train.NEW_ROUTE_FACTOR):
         """
         The flight model's forecast per route and day after the forecasting date (from the known schedule): seats,
         lf_hat (load factor), share_hat (P2P share), p2p_hat. Default: the Forecaster's own date and flight model.
@@ -236,6 +237,7 @@ class Forecaster:
         route_overrides: the planner's load factor / P2P share for some routes, mostly new ones, as a number or per
         month (a ramp-up), e.g. {"Kuwait | Kuwait | Jazeera Airways": {"load_factor": {"2025-10": 0.6}}}
         (stage2_flights/flight_train.apply_route_overrides); applied after the edits.
+        added_seat_fill / new_route_factor: the measured 0.93 and 0.87, replaceable by a planner (labelled by the API).
         """
         if date is None:
             date, flight_model = self.forecast_date, self.flight_model
@@ -250,10 +252,11 @@ class Forecaster:
                 flights, edited_routes = schedule.apply_edits(self.flights, edits, date)
                 tables = schedule.patched_tables(self.flights, flights, edited_routes)
                 new_route_rows = flight_train.forecast(flight_model, flights, [date + DAY], end=last_day,
-                                                       routes=new_routes, tables=tables)[columns]
+                                                       routes=new_routes, tables=tables,
+                                                       new_route_factor=new_route_factor)[columns]
             else:
                 schedule.apply_edits(self.flights, edits, date)        # the same checks and errors
-            rows = schedule.scenario_routes(rows, edits, date, new_route_rows)
+            rows = schedule.scenario_routes(rows, edits, date, new_route_rows, added_seat_fill=added_seat_fill)
         if route_overrides:
             rows = flight_train.apply_route_overrides(rows, route_overrides)
         return rows
@@ -424,7 +427,7 @@ class Forecaster:
         override = overrides.get(country, {})
         if override:
             return "planner: " + ", ".join(key for key in other_nationalities.OVERRIDE_KEYS if key in override)
-        if source == "region median":
+        if source.startswith("region median"):
             return "own borrowed (region median, untested); others not estimated"
         return "own measured; others not estimated"
 

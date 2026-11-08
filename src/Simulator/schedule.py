@@ -238,11 +238,15 @@ def scenario_routes(baseline_rows, edits, forecast_date, new_route_rows=None, ad
     """
     The scenario's route forecast from the baseline one (Forecaster.forecast_routes with no edits):
     add_seats and remove are arithmetic on the baseline rows (see the docstring); new_route rows come from the
-    flight model on the edited grid and are appended as they are.
+    flight model on the edited grid and are appended as they are. added_seat_fill: a planner may replace the
+    measured 0.93.
     """
     forecast_date = pd.Timestamp(forecast_date)
     last_day = baseline_rows["date"].max()
     rows = baseline_rows.copy()
+    if new_route_rows is not None and len(new_route_rows):
+        # new routes join first, so a later edit on one of them (more seats on some days) works like any route
+        rows = pd.concat([rows, new_route_rows[rows.columns]], ignore_index=True)
     for number, edit in enumerate(edits):
         kind = edit["type"]
         if kind == "new_route":
@@ -273,6 +277,4 @@ def scenario_routes(baseline_rows, edits, forecast_date, new_route_rows=None, ad
         existing["p2p_hat"] = existing["p2p_hat"] + existing["extra_p2p"]
         existing = existing.drop(columns=["extra_seats", "extra_p2p"])
         rows = pd.concat([rows[~(on_route & rows["date"].isin(days))], existing], ignore_index=True)
-    if new_route_rows is not None and len(new_route_rows):
-        rows = pd.concat([rows, new_route_rows[rows.columns]], ignore_index=True)
     return rows.sort_values(["route", "date"]).reset_index(drop=True)

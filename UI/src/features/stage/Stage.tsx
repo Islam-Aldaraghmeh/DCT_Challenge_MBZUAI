@@ -18,7 +18,7 @@ const PAGE_WORDS: Record<Period, string> = { day: "7 days", week: "8 weeks", mon
 /** The right panel: the title with the year, the view menu, the summary and the chart. An empty chart before any run. */
 export function Stage() {
   const { state, isStale } = useScenario();
-  const [overlay, setOverlay] = useState<"report" | "evidence" | null>(null);
+  const [overlay, setOverlay] = useState<"report" | "evidence" | null>(new URLSearchParams(window.location.search).get("overlay") === "evidence" ? "evidence" : null);   // ?overlay=evidence opens it after the demo run
   const result = state.result;
   const { period, breakdown } = state.view;
   const showRange = state.view.showRange && period !== "day";     // no range at day level: see ViewMenu

@@ -208,14 +208,31 @@ def rate_relative_sd(rate_table, nationality):
     return (high - low) / (2 * Z80) / central
 
 
-def rate_multipliers(rate_table, nationalities, rng, n_paths=N_PATHS):
+def rate_multipliers(rate_table, nationalities, rng, n_paths=N_PATHS, borrowed_log_sd=None):
     """[n_paths x nationalities] multipliers of the conversion rate, one draw per path (constant over the window:
-    the rate is one number we are unsure of, not a daily noise). Never below 0."""
+    the rate is one number we are unsure of, not a daily noise). Never below 0.
+    borrowed_log_sd: {nationality: sd of log k} for rates borrowed from a region (a country new to the hotel data):
+    their doubt is the between-market spread of the region, drawn lognormal (median 1), not a measured market's sd."""
     multipliers = np.ones((n_paths, len(nationalities)))
     for column, nationality in enumerate(nationalities):
+        if borrowed_log_sd and nationality in borrowed_log_sd:
+            multipliers[:, column] = np.exp(borrowed_log_sd[nationality] * rng.standard_normal(n_paths))
+            continue
         sd = rate_relative_sd(rate_table, nationality)
         multipliers[:, column] = 1 + sd * rng.standard_normal(n_paths)
     return multipliers.clip(min=0)
+
+
+def between_market_log_sd(rates_table, region, min_markets=3):
+    """The spread of log k across the measured markets of a region (all markets when the region has fewer than
+    min_markets): what a borrowed rate can be wrong by. Held out one market at a time (9 Nov), the region median
+    missed by 68% in the median case: about a factor of two either way."""
+    measured = rates_table[rates_table["k"] > 0]
+    if "source" in measured.columns:
+        measured = measured[measured["source"] == "measured"]
+    same = measured[measured["region"] == region]
+    pool = same if len(same) >= min_markets else measured
+    return float(np.log(pool["k"]).std())
 
 
 def others_multipliers(rng, n_paths=N_PATHS):

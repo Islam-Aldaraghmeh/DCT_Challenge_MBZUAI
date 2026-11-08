@@ -17,8 +17,8 @@ Kuwait) cannot be measured (other_nationalities.py), so they stay inside the res
 passengers can add them to a scenario as their own number. Nothing assumed sits inside a model's output.
 DOMESTIC has no flight part: all its arrivals are the rest.
 
-A country with no measured nationality (new to the data) gets the simplest robust rule, not a model: k and the
-next-day share of the MEDIAN of the measured markets in its region (regions.py covers every country), marked
+A country with no measured nationality (new to the data, or a hotel market with no flights of its own, 8 Nov) gets
+the simplest robust rule, not a model: k and the next-day share of the MEDIAN of the measured markets in its region (regions.py covers every country), marked
 source = "region median" and shown as borrowed. Tested 7 Nov 2026 on six held-out countries: the region median beat
 attribute-similarity weighting and all-country similarity for P2P per seat, and nothing better exists for k.
 
@@ -89,14 +89,19 @@ def rates_with_borrowed_countries(rates, countries):
         if country in known_countries:
             continue
         nationality = canonical_name(country)
-        if nationality in table.index or nationality in HOTEL_MARKETS:
-            continue                                        # a measured market whose flights are new: nothing to borrow
+        if nationality in table.index:
+            continue                                        # measured already
         region = region_of(country)
         same_region = measured[measured["region"] == region]
         if len(same_region) == 0:
             same_region = measured                          # no market in the region: all markets (regions.py should prevent this)
+        source = "region median"
+        if nationality in HOTEL_MARKETS:
+            # a hotel market with no flights of its own (e.g. Australia): its k could never be measured by the
+            # weekday barcode, so it borrows like a new country; its hotel series still carries its rest forecast
+            source = "region median (own market, no flights to measure)"
         new_rows[nationality] = {"k": float(same_region["k"].median()), "lam": float(same_region["lam"].median()),
-                                 "country": country, "region": region, "source": "region median"}
+                                 "country": country, "region": region, "source": source}
     if not new_rows:
         return {**rates, "table": table}
     extra = pd.DataFrame.from_dict(new_rows, orient="index")

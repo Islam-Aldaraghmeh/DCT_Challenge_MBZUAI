@@ -18,13 +18,23 @@ export interface Edit {
   end: string;
   business_seats?: number;
   first_seats?: number;
+  label?: string | null;             // shown for the route in by_route (the first label given wins)
 }
 
-export interface RouteOverride { load_factor?: number; p2p_share?: number; others?: Others; other_rate?: number }
+/** Rates are fractions 0-1; they apply to the days of the route's edits unless start / end say otherwise.
+ *  conversion_rate: own check-ins per passenger (replaces the measured k). others_mix: share of each hotel
+ *  nationality among non-own passengers (default: the country's UN resident mix). */
+export interface RouteOverride {
+  load_factor?: number; p2p_share?: number; conversion_rate?: number;
+  others?: Others; other_rate?: number; others_mix?: Record<string, number>;
+  start?: string; end?: string;
+}
 
 export interface ScenarioRequest {
   edits: Edit[];
   route_overrides: Record<string, RouteOverride>;
+  added_seat_fill?: number;          // default 0.93 (measured); provenance says "planner" when changed
+  new_route_factor?: number;         // default 0.87 (measured)
 }
 
 export interface Point { start: string; label: string; normal: number; low: number; high: number; noise: number }
@@ -40,6 +50,7 @@ export interface ScenarioResponse {
   views: View[];
   by_route: RouteTotal[];
   affected_nationalities: string[];
+  warnings: string[];                // e.g. a seat change beyond what the fill rule was measured on
   others_not_tracked: number;
   provenance: Record<string, Provenance>;
   range_method: string;
@@ -47,11 +58,15 @@ export interface ScenarioResponse {
   hash: string;
 }
 
+/** /api/routes?start&end: guests per 100 seats over the range; null (with a note) for a route with no flights in it. */
 export interface RouteInfo {
   route: string; country: string; city: string; airline: string; region: string | null; market: boolean;
   days_per_week: number; seats_per_day: number; seats_filled: number; stay_share: number;
-  guests_per_100_seats: number; rank: number;
+  guests_per_100_seats: number | null; rank: number | null; note?: string | null;
 }
+export interface SchedulePoint { date: string; seats: number; p2p: number }
+export interface RouteSchedule { route: string; days: SchedulePoint[] }          // flying days only, forecast window
+export interface CountryLookup { country: string; nationality: string; region: string | null; market: boolean; has_flights: boolean }
 export interface MonthPoint { month: string; value: number }
 export interface RouteCard {
   route: string; country: string; city: string; airline: string; region: string | null;
@@ -64,15 +79,73 @@ export interface RankRow {
   country: string; nationality: string; region: string | null; seats: number; p2p: number; guests: number;
   guests_per_100_seats: number; low_per_100: number; high_per_100: number; source: string;
 }
-export interface CountryInfo { country: string; region: string | null; market: boolean; cities: string[]; airlines: string[] }
+export interface CountryInfo { country: string; region: string | null; market: boolean; has_flights?: boolean; cities: string[]; airlines: string[] }   // /api/countries?all=true adds every world-table country (has_flights false)
 export interface HealthResponse { status: string; forecast_date: string; window_start: string; window_end: string; routes: number; startup_seconds: number }
 
-export interface WhyFactor { factor: string; route_value: number; versus_value: number; effect_pct: number; flips: boolean }
+export interface WhyFactor {
+  factor: string; route_value: number; versus_value: number;
+  share_pct: number;                 // share of the total pull, 0-100 (the shares add to 100)
+  direction: "for" | "against";      // towards the route being better, or the other way
+  effect_pct: number;                // raw log share of the gap (can exceed 100 when factors offset)
+  flips: boolean;
+}
 export interface WhyResponse {
   route: string; versus: string; guests_per_100_seats: number; versus_guests_per_100_seats: number;
   sentence: string; factors: WhyFactor[]; provenance: Record<string, Provenance>;
 }
 export interface ReportResponse { markdown: string }
+
+/** Guest nights (Backend/schemas.py GuestNightsResponse): same body as the scenario; views like the scenario's, noise = 0. */
+export interface StayRow { nationality: string; nights_per_guest: number; source: Provenance }
+export interface GuestNightsResponse {
+  forecast_date: string; window_start: string; window_end: string;
+  normal: number; low: number; high: number; extra_guests: number;
+  views: View[]; average_stay: StayRow[]; not_rolled: string[]; method: string; seconds: number;
+}
+export interface AverageStayRow { nationality: string; month: number; nights_per_guest: number; arrivals_per_day: number }
+export interface AverageStayResponse { end: string; years: number; rows: AverageStayRow[] }
+
+/** Evals page (Backend/schemas.py EvalsResponse): the challenge's questions and how each is tested, technical and practical accuracy. */
+export interface ExampleChart { points: Record<string, string | number>[]; series: string[] }
+export interface Example { title: string; date: string; sentence: string; chart: ExampleChart; table?: EvidenceTable | null; note: string }
+export interface QuestionEval {
+  question: string; status: "tested" | "partly" | "not yet"; how: string;
+  numbers: { label: string; value: string; source?: Provenance | null }[];
+  example?: Example | null;
+}
+export interface CoverageRow { level: string; raw_inside_pct: number; widen_factor: number }
+export interface LeadRow { model: string; growth_per_30_days: number; short_lead: number; long_lead: number }
+export interface EvalsResponse {
+  back_test_dates: string[]; questions: QuestionEval[]; technical: TrustRow[]; coverage: CoverageRow[]; lead_effect: LeadRow[];
+  practical: Headline[]; rules: string;
+}
+
+/** Practical accuracy on held-out back-tests: would the decision have been right (Backend/schemas.py DecisionMetricsResponse). */
+export interface Headline { title: string; value: string; sentence: string }
+export interface GapRow { gap: string; pairs: number; hit_pct: number }
+export interface PickBetter { pairs: number; hit_pct: number; by_gap: GapRow[] }
+export interface ConfidenceRow { stated: string; pairs: number; observed_pct: number }
+export interface DecisionMetricsResponse {
+  dates: string[]; headlines: Headline[];
+  pick_better_routes: PickBetter; pick_better_markets: PickBetter;
+  confidence: { pairs: number; buckets: ConfidenceRow[]; at_least_80_pairs: number; at_least_80_observed_pct: number | null };
+  top_markets_of: number; top_markets_mean_in_top: number; top_markets_per_date: { date: string; value: number }[];
+  cost_of_a_pick_mean_pct_of_best: number; cost_of_a_pick_worst_pct_of_best: number;
+  good_enough_markets: Record<string, number>; good_enough_hotel: Record<string, number>;
+  rules: string;
+}
+
+/** Evidence: the steps behind a scenario's number, per affected market (Backend/schemas.py EvidenceResponse). */
+export interface EvidenceItem { label: string; value: string; source?: Provenance | null }
+export interface EvidenceBar { label: string; value: number; note?: string | null }
+export interface EvidenceTable { columns: string[]; rows: string[][] }
+export type EvidenceKind = "chain" | "reasons" | "record" | "doubt" | "triggers" | "precedents" | "shows" | "decision" | "parts" | "reveal";
+export interface EvidenceStep { kind: EvidenceKind; title: string; text: string; items?: EvidenceItem[]; bars?: EvidenceBar[]; table?: EvidenceTable | null }
+export interface MarketEvidence { nationality: string; region: string | null; routes: string[]; normal: number; low: number; high: number; steps: EvidenceStep[] }
+export interface EvidenceResponse {
+  forecast_date: string; normal: number; low: number; high: number; verdict: "visible" | "within noise" | "can't tell yet";
+  scenario: EvidenceStep[]; markets: MarketEvidence[]; seconds: number;
+}
 
 /** Goal-seek: a seat plan, market by market, until a target of extra hotel guests is reached (Backend/schemas.py PlanRequest / PlanResponse). */
 export interface PlanRequest {

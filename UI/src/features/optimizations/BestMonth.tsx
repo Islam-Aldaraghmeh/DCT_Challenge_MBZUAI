@@ -44,7 +44,7 @@ export function BestMonth({ onBack, onUse }: { onBack: () => void; onUse: () => 
   const runId = useRef(0);
 
   // default: the route with the most hotel guests per 100 seats
-  const route = routes.find((r) => r.route === routeName) ?? [...routes].filter((r) => r.airline !== "Private").sort((a, b) => b.guests_per_100_seats - a.guests_per_100_seats)[0];
+  const route = routes.find((r) => r.route === routeName) ?? [...routes].filter((r) => r.airline !== "Private").sort((a, b) => (b.guests_per_100_seats ?? 0) - (a.guests_per_100_seats ?? 0))[0];
   const months = monthsOf(state.window);
   const monthsKey = months.map((m) => m.start).join("|");
 

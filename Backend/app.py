@@ -55,13 +55,15 @@ def dates():
 
 
 @app.get("/api/routes", response_model=list[schemas.RouteInfo])
-def routes():
-    return workspace().routes()
+def routes(start: str | None = None, end: str | None = None):
+    """Every route flying in the window with its facts and guests per 100 seats over [start, end] (default: the window)."""
+    return workspace().routes(start, end)
 
 
 @app.get("/api/countries", response_model=list[schemas.CountryInfo])
-def countries():
-    return workspace().countries()
+def countries(all: bool = False):
+    """Countries with flights; with ?all=true every country of the world table (no flights: cities and airlines empty)."""
+    return workspace().countries(include_all=all)
 
 
 @app.get("/api/route", response_model=schemas.RouteCard)
@@ -72,9 +74,31 @@ def route_card(route: str = Query(..., description="country | city | airline")):
         raise not_found(error)
 
 
+@app.get("/api/route/schedule", response_model=schemas.RouteSchedule)
+def route_schedule(route: str = Query(..., description="country | city | airline")):
+    try:
+        return workspace().route_schedule(route)
+    except KeyError as error:
+        raise not_found(error)
+
+
+@app.get("/api/schedules", response_model=list[schemas.RouteSchedule])
+def schedules():
+    return workspace().schedules()
+
+
+@app.get("/api/country", response_model=schemas.CountryLookup)
+def country(name: str):
+    try:
+        return workspace().country_lookup(name)
+    except KeyError as error:
+        raise HTTPException(status_code=404, detail=f"{error.args[0]!r} is not in the world table")
+
+
 @app.get("/api/rank", response_model=list[schemas.RankRow])
 def rank(start: str | None = None, end: str | None = None):
     return workspace().rank(start, end)
+
 
 
 # ---------------------------------------------------------------------
@@ -85,7 +109,7 @@ def rank(start: str | None = None, end: str | None = None):
 def scenario(request: schemas.ScenarioRequest):
     try:
         return workspace().scenario(request)
-    except ValueError as error:
+    except (ValueError, KeyError, IndexError) as error:
         raise HTTPException(status_code=422, detail=str(error))
 
 
@@ -93,13 +117,40 @@ def scenario(request: schemas.ScenarioRequest):
 def report(request: schemas.ScenarioRequest):
     try:
         return workspace().report(request)
-    except ValueError as error:
+    except (ValueError, KeyError, IndexError) as error:
+        raise HTTPException(status_code=422, detail=str(error))
+
+
+@app.post("/api/guest_nights", response_model=schemas.GuestNightsResponse)
+def guest_nights(request: schemas.ScenarioRequest):
+    """Extra guest nights of a scenario (the departure model rolled forward before and after); same body as scenario."""
+    try:
+        return workspace().guest_nights(request)
+    except (ValueError, KeyError, IndexError) as error:
+        raise HTTPException(status_code=422, detail=str(error))
+
+
+@app.get("/api/average_stay", response_model=schemas.AverageStayResponse)
+def average_stay():
+    """Nights per guest by nationality and calendar month, from the published hotel data."""
+    return workspace().average_stay()
+
+
+@app.post("/api/evidence", response_model=schemas.EvidenceResponse)
+def evidence(request: schemas.ScenarioRequest):
+    """Every step behind the scenario's number, per affected market, with its source; the Evidence tab."""
+    try:
+        return workspace().evidence(request)
+    except (ValueError, KeyError, IndexError) as error:
         raise HTTPException(status_code=422, detail=str(error))
 
 
 @app.post("/api/precedents", response_model=schemas.PrecedentsResponse)
 def precedents(edit: schemas.Edit):
-    return workspace().precedents(edit.model_dump())
+    try:
+        return workspace().precedents(edit.model_dump())
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error))
 
 
 @app.get("/api/why", response_model=schemas.WhyResponse)
@@ -126,6 +177,18 @@ def money(request: schemas.MoneyRequest):
 # ---------------------------------------------------------------------
 # Trust
 # ---------------------------------------------------------------------
+
+@app.get("/api/evals", response_model=schemas.EvalsResponse)
+def evals():
+    """The Evals page: the challenge's questions with how each is tested, technical accuracy, practical accuracy."""
+    return workspace().evals()
+
+
+@app.get("/api/decision_metrics", response_model=schemas.DecisionMetricsResponse)
+def decision_metrics():
+    """Practical accuracy on held-out back-tests: would the planner's decision have been right."""
+    return workspace().decision_metrics()
+
 
 @app.get("/api/trust", response_model=schemas.TrustResponse)
 def trust():
