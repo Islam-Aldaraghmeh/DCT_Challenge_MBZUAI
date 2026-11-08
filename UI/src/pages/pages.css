@@ -5,8 +5,15 @@
 .panel-slot > .flights { min-width: 440px; }                 /* while sliding, the panel is cut off, not squeezed */
 .simulator.folded .panel-slot { visibility: hidden; transition: visibility 0s 0.25s; }   /* out of the tab order once shut */
 .simulator > .stage { grid-column: 2; grid-row: 1; min-width: 0; }
+/* before the first run: the effect side gently greyed out, with one line saying what to do */
+.stage-gate { grid-column: 2; grid-row: 1; z-index: 12; display: grid; place-items: center; background: rgba(244, 242, 252, 0.6); backdrop-filter: grayscale(1) blur(2px); -webkit-backdrop-filter: grayscale(1) blur(2px); transition: opacity 0.45s ease; }
+.stage-gate.open { opacity: 0; pointer-events: none; }
+.stage-gate-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 40px 24px; border-radius: var(--radius); background: var(--bg); box-shadow: var(--shadow); text-align: center; }
+.stage-gate-card::before { content: ""; width: 56px; height: 5px; margin-bottom: 10px; background: var(--aqua); }
+.stage-gate-card b { font-size: 28px; color: var(--violet); }
+.stage-gate-card span { font-size: 17px; color: var(--grey); }
 .simulator > .panel-toggle { grid-column: 2; grid-row: 1; align-self: center; justify-self: start; z-index: 14; }
-@media (prefers-reduced-motion: reduce) { .simulator { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .simulator { transition: none; } .stage-gate { transition: none; } }
 .page { padding: 30px 60px; display: flex; flex-direction: column; gap: 18px; overflow: auto; background: var(--bg); height: 100%; }
 .page h1 { font-size: 40px; }
 .page .sub { font-size: 20px; color: var(--grey); margin-top: -10px; }
