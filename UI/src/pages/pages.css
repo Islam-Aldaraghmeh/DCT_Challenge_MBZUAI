@@ -123,3 +123,12 @@
 .wm-col i.best { background: var(--violet); }
 .wm-month b { font-size: 16px; color: var(--normal-ink); } .wm-month small { font-size: 15px; font-weight: 700; color: var(--grey); }
 .q-small { font-size: 18px; display: flex; align-items: center; gap: 10px; position: relative; }
+
+/* look (poster palette) */
+.page { background: var(--page); }
+.page h1::before { content: ""; display: block; width: 64px; height: 6px; margin-bottom: 10px; background: var(--aqua); }
+.card { background: var(--bg); border: 0; border-top: 6px solid var(--blue); box-shadow: var(--shadow); }
+.card:nth-child(2) { border-top-color: var(--aqua); } .card:nth-child(3) { border-top-color: var(--yellow); }
+.card:nth-child(4) { border-top-color: var(--violet); } .card:nth-child(5) { border-top-color: var(--cyan); }
+.card .ico { border-radius: 50%; background: var(--violet); color: var(--bg); }
+.out { background: var(--bg); border-top: 0; border-radius: var(--radius); padding: 20px 22px; box-shadow: var(--shadow); }

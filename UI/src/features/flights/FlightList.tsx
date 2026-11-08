@@ -58,7 +58,7 @@ export function FlightList() {
           </div>
         ) : (
           <div className="list">
-            <div className="col-head"><span>On</span><span>Change</span><span>Seats / day</span><span>Days / week</span><span>Dates</span></div>
+            <div className="col-head"><span>On</span><span>Change</span><span>Seats / day</span><span>Days</span><span>Dates</span></div>
             {groups.map(([region, rows]) => (
               <div key={region}>
                 <div className="group">{region}<em>{rows.length} {rows.length === 1 ? "change" : "changes"}</em></div>

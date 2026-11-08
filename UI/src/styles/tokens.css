@@ -1,26 +1,37 @@
-/* The palette and type of the design mock (simulator_v5): change a colour here, it changes everywhere. */
+/* The palette of the MBZUAI Analytics poster and slides: deep violet as the brand colour, electric blue, aqua, cyan
+   and yellow as accents, light lavender surfaces. Change a colour here, it changes everywhere. */
 :root {
+  /* brand and accents (poster / slides) */
   --violet: #4c17d0;
-  --blue: #0d5cff;
-  --blue-soft: #8ab0ff;
-  --aqua: #14f0cc;
+  --violet-deep: #3a0fa6;
+  --blue: #0057ff;
+  --blue-soft: #8fb2ff;
+  --blue-light: #b9cdff;
+  --aqua: #0af0c8;
+  --mint: #5ce8d5;
+  --cyan: #00d8ff;
+  --yellow: #ffee00;
   --lav: #a88be8;
+
+  /* text and surfaces */
   --ink: #14102b;
-  --grey: #5e5a75;
-  --line: #e4e0f5;
-  --tint: #f3f1ff;
+  --grey: #5b5873;
+  --line: #e2ddf5;
+  --tint: #f2efff;
   --bg: #ffffff;
-  --page: #eceaf6;
-  --good: #12a150;
-  --good-soft: #e2f6ea;
-  --bad: #d9363e;
-  --bad-soft: #fbe2e3;
-  --normal-soft: #e3ebff;
-  --normal-ink: #2f6bf0;
-  --yellow-soft: #fff3d6;
-  --yellow-ink: #a86b00;
-  --orange: #ff7a1a;
-  --orange-deep: #c4520a;
+  --page: #f4f2fc;
+
+  /* meaning */
+  --good: #0a7a3a;
+  --good-soft: #e0f6e9;
+  --bad: #c0282d;
+  --bad-soft: #fde4e4;
+  --normal-soft: #e3ecff;
+  --normal-ink: #0057ff;
+  --yellow-soft: #fff6cc;
+  --yellow-ink: #8a6a00;
+
   --font: "PT Sans Narrow", "Arial Narrow", system-ui, sans-serif;
   --radius: 14px;
+  --shadow: 0 1px 2px rgba(20, 16, 43, 0.06), 0 6px 18px rgba(76, 23, 208, 0.06);
 }

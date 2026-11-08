@@ -1,20 +1,49 @@
-/* The title page covers the app (which loads behind it) until "Explore the prototype". */
+/* The title page covers the app (which loads behind it) until "Explore the prototype".
+   Top half: the time-lapse, or the poster's colour blocks on violet until the video is added. */
 .title-page { position: fixed; inset: 0; z-index: 60; display: grid; grid-template-rows: 1fr 1fr; background: var(--bg); }
-.title-media { position: relative; overflow: hidden; background: var(--ink); }
+.title-media { position: relative; overflow: hidden; background: var(--violet); }
 .title-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 
-/* stand-in time-lapse: the sky goes from day to dusk to night and back, a sun crosses, the city lights come on */
-.title-fallback { position: absolute; inset: 0; }
-.title-fallback .sky { position: absolute; inset: 0; background: linear-gradient(180deg, var(--blue) 0%, var(--blue-soft) 18%, #f6b26b 34%, var(--violet) 52%, var(--ink) 70%, var(--ink) 82%, var(--blue) 100%); background-size: 100% 600%; animation: sky 16s linear infinite; }
-.title-fallback .sun { position: absolute; width: 70px; height: 70px; border-radius: 50%; background: var(--yellow-soft); box-shadow: 0 0 60px var(--yellow-soft); left: 10%; bottom: 20%; animation: sun 16s linear infinite; }
-.title-fallback .skyline { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 62%; fill: var(--ink); }
-.title-fallback .skyline .water { fill: #2a2350; }
-.title-fallback .lights { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background-image: radial-gradient(circle, var(--yellow-soft) 1.2px, transparent 1.6px); background-size: 23px 17px; mask-image: linear-gradient(transparent 0%, #000 40%, #000 85%, transparent 100%); opacity: 0; animation: lights 16s linear infinite; }
-@keyframes sky { from { background-position: 0 0; } to { background-position: 0 100%; } }
-@keyframes sun { 0% { transform: translate(0, 0); opacity: 1; } 35% { transform: translate(70vw, 10vh); opacity: 0.9; } 45% { transform: translate(80vw, 30vh); opacity: 0; } 85% { opacity: 0; transform: translate(0, 30vh); } 100% { transform: translate(0, 0); opacity: 1; } }
-@keyframes lights { 0%, 38% { opacity: 0; } 50%, 78% { opacity: 0.55; } 92%, 100% { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .title-fallback .sky, .title-fallback .sun, .title-fallback .lights { animation: none; } }
+.title-shapes { position: absolute; inset: 0; }
+.title-shapes .shape { position: absolute; border-radius: 50%; }
+.title-shapes .s-blue { width: 46vw; height: 46vw; left: -10vw; top: -14vw; background: var(--blue); }
+.title-shapes .s-mint { width: 34vw; height: 34vw; left: 40vw; top: -20vw; background: var(--mint); }
+.title-shapes .s-cyan { width: 30vw; height: 30vw; right: -8vw; bottom: -18vw; background: var(--cyan); }
+.title-shapes .stripes { position: absolute; top: 0; right: 0; width: 260px; height: 260px; overflow: hidden; }
+.title-shapes .stripes i { position: absolute; width: 400px; height: 22px; right: -120px; transform: rotate(47deg); transform-origin: right; }
+.title-shapes .stripes i:nth-child(1) { top: -10px; background: var(--yellow); }
+.title-shapes .stripes i:nth-child(2) { top: 26px; background: var(--aqua); }
+.title-shapes .stripes i:nth-child(3) { top: 62px; background: var(--blue); }
+.title-shapes .lines { position: absolute; left: 28px; top: 28px; bottom: 28px; display: flex; gap: 8px; }
+.title-shapes .lines i { width: 4px; background: var(--lav); opacity: 0.7; }
+.title-shapes .lines i:nth-child(2) { opacity: 0.5; } .title-shapes .lines i:nth-child(3) { opacity: 0.3; }
 
-.title-text { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 24px; text-align: center; }
-.title-text h1 { font-size: clamp(44px, 8vw, 110px); font-weight: 700; letter-spacing: 0.06em; line-height: 1; color: var(--ink); }
-.title-button { height: 56px; padding: 0 32px; font-size: 20px; }
+.title-text { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+.title-text > :not(.title-deco) { position: relative; z-index: 1; }
+
+/* the slides' shapes around the name: a pale circle, an aqua bar and a blue block on the left, three thin lines and
+   a yellow / aqua / blue staircase on the right */
+.title-deco { position: absolute; inset: 0; pointer-events: none; }
+.title-deco .d-circle { position: absolute; width: 38vw; height: 38vw; left: -14vw; bottom: -22vw; border-radius: 50%; background: var(--tint); }
+.title-deco .d-bar { position: absolute; left: 56px; bottom: 0; width: 46px; height: 58%; background: var(--aqua); }
+.title-deco .d-block { position: absolute; left: 102px; bottom: 0; width: 120px; height: 22%; background: var(--blue); }
+.title-deco .d-lines { position: absolute; right: 0; top: 30%; display: flex; flex-direction: column; gap: 9px; align-items: flex-end; }
+.title-deco .d-lines i { height: 5px; }
+.title-deco .d-lines i:nth-child(1) { width: 200px; background: var(--yellow); }
+.title-deco .d-lines i:nth-child(2) { width: 160px; background: var(--lav); }
+.title-deco .d-lines i:nth-child(3) { width: 120px; background: var(--cyan); }
+.title-deco .d-steps { position: absolute; right: 40px; bottom: 32px; display: flex; flex-direction: column; gap: 10px; align-items: flex-end; }
+.title-deco .d-steps i { height: 34px; }
+.title-deco .d-steps i:nth-child(1) { width: 34px; background: var(--yellow); }
+.title-deco .d-steps i:nth-child(2) { width: 58px; background: var(--aqua); }
+.title-deco .d-steps i:nth-child(3) { width: 82px; background: var(--blue); }
+@media (max-width: 760px) { .title-deco .d-bar, .title-deco .d-block, .title-deco .d-lines { display: none; } }
+.title-kicker { font-size: 15px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--violet); }
+.title-text h1 { font-size: clamp(48px, 7vw, 96px); font-weight: 700; line-height: 1; color: var(--ink); }
+.title-team { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 18px; width: min(760px, 100%); }
+.title-rule { width: 220px; height: 6px; background: var(--aqua); }
+.title-names { display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: var(--grey); line-height: 1.25; }
+.title-names.left { text-align: right; }
+.title-names.right { text-align: left; }
+.title-button { height: 56px; padding: 0 34px; font-size: 20px; margin-top: 10px; }
+.title-button, .title-button:hover:not(:disabled) { background: var(--violet); border-color: var(--violet); box-shadow: none; transition: none; }   /* still: no hover effect */

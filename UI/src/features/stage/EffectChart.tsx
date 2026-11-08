@@ -40,7 +40,7 @@ export function EffectChart({ points, period, showRange, height, title, compact,
   const y = (value: number) => top + (plotHeight * (high - value)) / (high - low);
   const slot = plotWidth / Math.max(1, points.length);
   const barWidth = Math.min(period === "day" ? 64 : 48, slot * 0.6);
-  const labelFont = Math.min(34, Math.max(20, Math.floor(slot / 1.9))), monthFont = 38;
+  const labelFont = Math.min(34, Math.max(20, Math.floor(slot / 1.9))), monthFont = 26;
   const labelEvery = Math.max(1, Math.ceil((labelFont * (period === "month" ? 2.2 : 1.6)) / slot));   // keep x labels from touching
   const tickFont = compact ? 15 : 22;
 
@@ -98,8 +98,8 @@ export function EffectChart({ points, period, showRange, height, title, compact,
                 </>
               )}
               {!compact && period !== "day" && index % labelEvery === 0 && <text x={cx} y={height - bottom + 40} fontSize={labelFont} fontWeight={700} fill="var(--ink)" textAnchor="middle">{period === "month" ? monthName(point.start) : point.label}</text>}
-              {!compact && period === "month" && (index === 0 || point.start.slice(5, 7) === "01") && <text x={cx} y={height - bottom + 90} fontSize={monthFont} fontWeight={700} fill="var(--violet)" textAnchor="middle">{point.start.slice(0, 4)}</text>}
-              {!compact && monthLabels.has(index) && <text x={cx - barWidth / 2} y={height - bottom + 90} fontSize={monthFont} fontWeight={700} fill="var(--violet)">{monthLabels.get(index)}</text>}
+              {!compact && period === "month" && (index === 0 || point.start.slice(5, 7) === "01") && <text x={cx} y={height - bottom + 90} fontSize={monthFont} fontWeight={700} fill="var(--ink)" textAnchor="middle">{point.start.slice(0, 4)}</text>}
+              {!compact && monthLabels.has(index) && <text x={cx - barWidth / 2} y={height - bottom + 90} fontSize={monthFont} fontWeight={700} fill="var(--ink)">{monthLabels.get(index)}</text>}
             </g>
           );
         })}

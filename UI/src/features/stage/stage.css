@@ -1,6 +1,7 @@
-.stage { position: relative; padding: 18px 28px; display: flex; flex-direction: column; gap: 10px; overflow: auto; background: var(--bg); }
+.stage { position: relative; padding: 20px 28px 28px; display: flex; flex-direction: column; gap: 14px; overflow: auto; background: var(--page); }
 .stage-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.stage-head h2 { font-size: 26px; flex: 1; }
+.stage-head h2 { font-size: 28px; flex: 1; }
+.stage-head h2::before { content: ""; display: block; width: 56px; height: 5px; margin-bottom: 8px; background: var(--aqua); }
 .stage-head .year { font-weight: 400; color: var(--grey); margin-left: 10px; }
 .viewmenu { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 14px; }
 /* the granularity and breakdown switches: big enough to read at a glance */
@@ -9,7 +10,8 @@
 .stale { font-size: 14px; color: var(--grey); }
 .error { font-size: 14px; color: var(--bad); }
 .blank { flex: 1; min-height: 300px; border-radius: 16px; background: var(--tint); display: grid; place-items: center; color: var(--grey); font-size: 20px; text-align: center; }
-.summary { display: flex; flex-direction: column; gap: 8px; }
+.summary { display: flex; flex-direction: column; gap: 8px; padding: 16px 20px; border-radius: var(--radius); background: var(--bg); box-shadow: var(--shadow); border-left: 5px solid var(--violet); }
+.stage > .effect-box, .multiple { padding: 14px 16px 6px; border-radius: var(--radius); background: var(--bg); box-shadow: var(--shadow); }
 .answer { font-size: 22px; line-height: 1.35; }
 .answer .range { color: var(--grey); font-size: 18px; }
 .cases { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 16px; }
@@ -21,7 +23,7 @@
 .effect { display: block; overflow: visible; }
 .effect .grid { stroke: var(--tint); }
 .effect .zero { stroke: var(--grey); stroke-width: 1.5; }
-.effect .bar { fill: var(--blue-soft); }
+.effect .bar { fill: var(--blue-light); stroke: var(--blue); stroke-width: 1.5; }
 .effect .bar.hot { fill: var(--blue); }
 .effect .col-hot { fill: var(--tint); }
 .effect .hit { fill: transparent; }
