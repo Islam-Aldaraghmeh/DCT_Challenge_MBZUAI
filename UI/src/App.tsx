@@ -7,14 +7,16 @@ import "./App.css";
 
 export type Page = "simulator" | "optimizations";
 
-/** Top bar + one page at a time. All scenario state lives in the ScenarioProvider so pages share it. */
+/** Top bar + one page at a time. Both pages stay mounted (the other one hidden), so switching between them keeps
+ *  everything: the scenario, the panel's tab and search, the chosen optimisation. */
 export default function App() {
   const [page, setPage] = useState<Page>(new URLSearchParams(window.location.search).get("page") === "optimizations" ? "optimizations" : "simulator");
   return (
     <ScenarioProvider>
       <div className="app">
         <TopBar page={page} onPage={setPage} />
-        {page === "simulator" ? <SimulatorPage /> : <OptimizationsPage />}
+        <div className="page-slot" hidden={page !== "simulator"}><SimulatorPage /></div>
+        <div className="page-slot" hidden={page !== "optimizations"}><OptimizationsPage onSimulator={() => setPage("simulator")} /></div>
       </div>
     </ScenarioProvider>
   );

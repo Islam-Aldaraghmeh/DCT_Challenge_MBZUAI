@@ -1,1 +1,3 @@
 .app { height: 100%; display: grid; grid-template-rows: 64px 1fr; background: var(--bg); }
+.page-slot { min-height: 0; height: 100%; overflow: hidden; }
+.page-slot[hidden] { display: none; }

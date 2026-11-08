@@ -16,9 +16,7 @@ export function ViewMenu() {
         onChange={(label) => dispatch({ type: "setView", view: { period: PERIODS.find((p) => p.label === label)!.key } })} />
       <Segmented<Breakdown> options={BREAKDOWNS} value={state.view.breakdown} onChange={(breakdown) => dispatch({ type: "setView", view: { breakdown } })} />
       <span className="spacer" />
-      {state.view.period === "day" ? (
-        <span className="toggle muted">80% range: weekly and monthly only</span>
-      ) : (
+      {state.view.period !== "day" && (
         <label className="toggle">
           <Switch on={state.view.showRange} onChange={(showRange) => dispatch({ type: "setView", view: { showRange } })} />
           80% range

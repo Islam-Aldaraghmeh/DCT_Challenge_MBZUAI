@@ -85,7 +85,7 @@
 .days button.on { background: var(--violet); color: #fff; }
 .dates { display: flex; gap: 8px; align-items: center; }
 .dates input { border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; }
-.slider-row { display: grid; grid-template-columns: 1fr 56px; gap: 8px; align-items: center; }
+.slider-row { display: grid; grid-template-columns: 1fr 72px; gap: 8px; align-items: center; }
 .slider-row input { accent-color: var(--blue); width: 100%; }
 .slider-row .num { font-weight: 700; text-align: right; }
 .slider-row small { grid-column: 1 / 3; color: var(--grey); font-size: 13px; display: flex; gap: 8px; align-items: center; }
@@ -154,3 +154,41 @@
 .tree-pick:hover b { color: var(--violet); text-decoration: underline; }
 .tree-none { padding: 10px; }
 .picker-find { margin-left: 0; width: 100%; flex: none; height: 40px; font-size: 16px; }
+
+/* a change the backend would refuse (dates): red, on the card, in its settings and next to Run */
+.row-problem { font-size: 13px; font-weight: 700; color: var(--bad); }
+.row .row-problem { grid-column: 2 / -1; margin-top: -6px; }
+/* a refused scenario file: the reason, above the run bar */
+.run-bar { position: relative; }
+.load-error { position: absolute; left: 22px; right: 22px; bottom: calc(100% + 8px); display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--bad-soft); color: var(--bad); font-size: 14px; font-weight: 700; box-shadow: 0 6px 20px rgba(20, 16, 43, 0.12); }
+.x-mini { margin-left: auto; border: 0; background: transparent; color: var(--bad); font-weight: 700; }
+
+/* extra flights per weekday: Mon–Sun buttons, +1 +2 … in green, ✕ (no flights) in red */
+.week-flights { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.row .week-flights { grid-column: 2 / -1; }
+.wf { display: flex; flex-direction: column; align-items: center; padding: 3px 0; border-radius: 8px; border: 1.5px solid var(--line); background: var(--bg); color: var(--grey); line-height: 1.15; user-select: none; }
+.wf:hover { border-color: var(--violet); color: var(--violet); }
+.wf-day { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.wf-n { font-size: 15px; }
+.wf.more { border-color: var(--good); background: var(--good-soft); color: var(--good); }
+.wf.none { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); }
+.week-flights.big .wf { padding: 6px 0; }
+.week-flights.big .wf-day { font-size: 12px; }
+.week-flights.big .wf-n { font-size: 19px; }
+.wf-block { display: flex; flex-direction: column; gap: 6px; }
+.wf-block small { font-size: 13px; color: var(--grey); }
+
+/* the new-route form: four quick steps */
+.nr-step { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.nr-step h4 { font-size: 16px; color: var(--violet); }
+.nr-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.nr-group > span { width: 100%; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--grey); margin-top: 4px; }
+.nr-find { margin-left: 0; width: 100%; flex: none; height: 40px; font-size: 16px; }
+.nr-other { margin-left: 0; flex: 0 1 200px; height: 32px; }
+.nr-new { border-style: dashed; color: var(--violet); }
+.nr-picked { display: flex; align-items: center; gap: 10px; font-size: 18px; }
+.nr-picked .link { font-size: 14px; color: var(--violet); }
+.nr-seats { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 15px; }
+.nr-seats > span:first-child { font-weight: 700; }
+.nr-group .chip.nr-country { font-size: 17px; font-weight: 700; color: var(--ink); padding: 7px 14px; }
+.nr-group .chip.nr-country:hover { border-color: var(--violet); color: var(--violet); }

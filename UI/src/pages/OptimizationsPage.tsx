@@ -1,5 +1,9 @@
 import { useState } from "react";
 import { BestMarkets } from "../features/optimizations/BestMarkets";
+import { BestPlan } from "../features/optimizations/BestPlan";
+import { TopFlights } from "../features/optimizations/TopFlights";
+import { BestMonth } from "../features/optimizations/BestMonth";
+import { WhatMoves } from "../features/optimizations/WhatMoves";
 import { Placeholder } from "../features/optimizations/Placeholder";
 import "./pages.css";
 
@@ -13,10 +17,16 @@ const CARDS: { key: Question; title: string; text: string }[] = [
   { key: "levers", title: "What moves hotel guests most", text: "Seats, seats filled, share staying in Abu Dhabi, season: ranked by effect." },
 ];
 
-/** Pick a question, set one or two things, run. Only "Best markets per seat" is connected so far. */
-export function OptimizationsPage() {
+/** Pick a question, set one or two things, run. "Best markets per seat" and "Best plan within limits" are connected. */
+const CONNECTED: Question[] = ["markets", "plan", "goal", "month", "levers"];
+
+export function OptimizationsPage({ onSimulator }: { onSimulator: () => void }) {
   const [question, setQuestion] = useState<Question>((new URLSearchParams(window.location.search).get("q") as Question) || "list");
   if (question === "markets") return <BestMarkets onBack={() => setQuestion("list")} />;
+  if (question === "plan") return <BestPlan onBack={() => setQuestion("list")} />;
+  if (question === "goal") return <TopFlights onBack={() => setQuestion("list")} onUse={onSimulator} />;
+  if (question === "month") return <BestMonth onBack={() => setQuestion("list")} onUse={onSimulator} />;
+  if (question === "levers") return <WhatMoves onBack={() => setQuestion("list")} />;
   if (question !== "list") return <Placeholder title={CARDS.find((c) => c.key === question)!.title} onBack={() => setQuestion("list")} />;
   return (
     <div className="page">
@@ -28,7 +38,7 @@ export function OptimizationsPage() {
             <div className="ico">{index + 1}</div>
             <h3>{card.title}</h3>
             <p>{card.text}</p>
-            <button className="btn btn-primary" onClick={() => setQuestion(card.key)}>Open{card.key !== "markets" && " (not connected yet)"}</button>
+            <button className="btn btn-primary" onClick={() => setQuestion(card.key)}>Open{!CONNECTED.includes(card.key) && " (not connected yet)"}</button>
           </div>
         ))}
       </div>

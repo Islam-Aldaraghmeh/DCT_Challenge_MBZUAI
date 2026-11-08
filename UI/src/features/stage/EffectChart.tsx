@@ -28,7 +28,7 @@ export function EffectChart({ points, period, showRange, height, title, compact,
   // the full-size chart's words are big on purpose: the axis title, the group, the week / day / month names
   const axisText = `Extra hotel guests per ${period}`;
   const right = 12;
-  const top = compact ? (title ? 34 : 16) : title ? 64 : 24;
+  const top = compact ? (title ? 34 : 16) : title ? 88 : 40;            // room above the plot for the "forecast date" label
   const bottom = compact ? 8 : period === "day" ? 96 : 104;
   const plotHeight = height - top - bottom;
   const axisFont = Math.min(34, Math.floor(plotHeight / (axisText.length * 0.5)));   // the side title fits the plot's height
@@ -81,8 +81,8 @@ export function EffectChart({ points, period, showRange, height, title, compact,
           const anchor = index === 0 && startsAtForecast;
           return (
             <g key={point.start}>
-              {anchor && <line x1={cx} x2={cx} y1={top} y2={top + plotHeight} stroke="var(--violet)" strokeDasharray="4 4" />}
-              {anchor && !compact && <text x={cx + 6} y={top + 20} fontSize={18} fill="var(--violet)">forecast date</text>}
+              {anchor && <line x1={cx} x2={cx} y1={compact ? top : top - 6} y2={top + plotHeight} stroke="var(--violet)" strokeDasharray="4 4" />}
+              {anchor && !compact && <text x={cx} y={top - 12} fontSize={18} fontWeight={700} fill="var(--violet)" textAnchor="middle">forecast date</text>}
               <rect className={`bar${hover === index ? " hot" : ""}`} x={cx - barWidth / 2} y={barTop} width={barWidth} height={Math.abs(y(point.normal) - y(0))} rx={3} />
               {hasRange(point) && (
                 <g stroke="var(--ink)">

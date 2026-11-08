@@ -9,6 +9,8 @@
 .stepper button { width: 24px; height: 24px; border-radius: 7px; border: 0; background: var(--tint); color: var(--violet); font-weight: 700; }
 .stepper u { text-decoration: none; font-weight: 700; text-align: center; line-height: 1; font-size: 16px; }
 .stepper u small { display: block; font-size: 11px; font-weight: 400; color: var(--grey); }
+.stepper-input { width: 72px; border: 0; background: transparent; text-align: center; font: inherit; font-weight: 700; font-size: 16px; color: var(--ink); padding: 0; }
+.stepper-input:focus { outline: 2px solid var(--lav); outline-offset: 2px; border-radius: 6px; }
 
 .switch { width: 38px; height: 22px; border-radius: 999px; background: #c9c3e3; position: relative; display: inline-block; cursor: pointer; }
 .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left 0.15s; }
@@ -21,3 +23,6 @@
 .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: #fff; }
 .segmented button { padding: 5px 13px; border-radius: 999px; border: 0; background: transparent; font-size: 15px; color: var(--grey); }
 .segmented button.on { background: var(--violet); color: #fff; font-weight: 700; }
+.pct-input { display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; font-weight: 700; }
+.pct-input input { width: 44px; height: 30px; border: 1px solid var(--line); border-radius: 8px; text-align: right; padding: 0 6px; font: inherit; font-weight: 700; color: var(--ink); }
+.pct-input input:focus { outline: 2px solid var(--lav); outline-offset: 1px; }

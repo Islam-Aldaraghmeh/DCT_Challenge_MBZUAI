@@ -57,6 +57,7 @@ export const routeLabel = (row: Pick<FlightRow, "country" | "city" | "airline">)
 const daysText = (days: number[]) => (days.length === 7 ? "every day" : [...days].sort().map((d) => DAY_NAMES[d]).join(", "));
 const percent = (value: number | undefined) => (value === undefined ? "usual" : `${Math.round(value * 100)}%`);
 const note = (label: string): Detail => ({ label });
+const flightsText = (value: number) => (value < 0 ? "no flights" : value === 0 ? "as now" : `+${value} ${value === 1 ? "flight" : "flights"}`);
 const trendOf = (from: number | undefined, to: number | undefined) =>
   from === undefined || to === undefined || from === to ? undefined : to > from ? "up" as const : "down" as const;
 const change = (label: string, from: string, to: string, trend?: "up" | "down"): Detail => ({ label, from, to, trend });
@@ -98,6 +99,12 @@ function rowDetails(old: FlightRow, row: FlightRow): Detail[] {
   if (old.seats !== row.seats && row.seatsChange === undefined) lines.push(change("Seats per day", String(old.seats), String(row.seats), trendOf(old.seats, row.seats)));
   if (old.seatsChange !== row.seatsChange) lines.push(change("Change in seats per day", signed(old.seatsChange ?? 0), signed(row.seatsChange ?? 0), trendOf(old.seatsChange ?? 0, row.seatsChange ?? 0)));
   if (daysText(old.weekdays) !== daysText(row.weekdays)) lines.push(change("Days", daysText(old.weekdays), daysText(row.weekdays), trendOf(old.weekdays.length, row.weekdays.length)));
+  for (let day = 0; day < 7; day++) {
+    const was = old.extraFlights?.[day] ?? 0, now = row.extraFlights?.[day] ?? 0;
+    if (was !== now) lines.push(change(`${DAY_NAMES[day]} flights`, flightsText(was), flightsText(now), trendOf(was, now)));
+  }
+  if ((old.seatsPerFlight ?? 0) !== (row.seatsPerFlight ?? 0) && old.seatsPerFlight !== undefined)
+    lines.push(change("Seats per flight", String(old.seatsPerFlight), String(row.seatsPerFlight ?? 0), trendOf(old.seatsPerFlight, row.seatsPerFlight)));
   if (old.start !== row.start) lines.push(change("Start date", shortDate(old.start), shortDate(row.start)));
   if (old.end !== row.end) lines.push(change("End date", shortDate(old.end), shortDate(row.end)));
   return lines.length ? lines : [note("Details changed")];

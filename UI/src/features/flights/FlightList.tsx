@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useScenario } from "../../state/ScenarioContext";
+import { rowProblem } from "../../state/scenario";
 import { Button } from "../../components/ui/Button";
 import { SaveLoad } from "../../components/SaveLoad";
 import { RouteRow } from "./RouteRow";
@@ -28,6 +29,7 @@ export function FlightList() {
   const shownRows = state.rows.filter((row) => `${row.city} ${row.country} ${row.airline}`.toLowerCase().includes(search.toLowerCase()));
   const groups = groupByRegion(shownRows.map((row) => ({ ...row, region: countryFacts(row.country, countries, row.region).region })));
   const hasEdits = state.rows.some((row) => row.on);
+  const broken = state.rows.filter((row) => row.on && rowProblem(row, state.window)).length;
   const editing = state.rows.find((row) => row.id === state.editingRow);
 
   return (
@@ -70,8 +72,9 @@ export function FlightList() {
       <div className="run-bar">
         <SaveLoad />
         <span className="spacer" />
-        {isStale && state.result && <span className="muted">changes not run yet</span>}
-        <Button onClick={run} disabled={!hasEdits || state.running}>{state.running ? "Running…" : "Run simulation"}</Button>
+        {broken > 0 ? <span className="row-problem">Fix {broken === 1 ? "1 change" : `${broken} changes`} first</span>
+          : isStale && state.result && <span className="muted">changes not run yet</span>}
+        <Button onClick={run} disabled={!hasEdits || broken > 0 || state.running}>{state.running ? "Running…" : "Run simulation"}</Button>
       </div>
 
       {editing && <FlightSettings row={editing} />}

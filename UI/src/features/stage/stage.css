@@ -54,3 +54,7 @@
 .rcard h3 { font-size: 17px; margin-top: 6px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .trend { font-size: 14px; background: var(--tint); color: var(--violet); padding: 3px 10px; border-radius: 8px; font-weight: 400; }
 .monthbars { width: 100%; height: auto; display: block; }
+/* nationality view: charts under their region */
+.multiples-region { display: flex; flex-direction: column; gap: 20px; }
+.region-head { display: flex; align-items: baseline; gap: 12px; padding: 8px 0 6px; border-bottom: 2px solid var(--line); font-size: 22px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); }
+.region-head em { margin-left: auto; font-style: normal; font-size: 15px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--grey); }

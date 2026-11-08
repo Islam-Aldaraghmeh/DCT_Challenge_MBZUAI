@@ -1,12 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { RankRow } from "../../api/types";
+import { SEASONS } from "./seasons";
 
-const SEASONS: Record<string, [string, string]> = {
-  "Sep–Nov 2025": ["2025-09-01", "2025-11-30"],
-  "Dec 2025–Feb 2026": ["2025-12-01", "2026-02-28"],
-  "whole window": ["2025-08-01", "2026-02-28"],
-};
 
 /** Hotel guests per 100 seats by departure country, with the conversion rate's 80% range. */
 export function BestMarkets({ onBack }: { onBack: () => void }) {

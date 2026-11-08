@@ -1,0 +1,7 @@
+.overlay { position: fixed; inset: 0; z-index: 40; display: flex; justify-content: center; align-items: flex-start; padding: 40px 20px; background: rgba(20, 16, 43, 0.4); }
+.overlay-box { width: min(1120px, 96vw); max-height: calc(100vh - 80px); display: flex; flex-direction: column; border-radius: 20px; background: var(--bg); box-shadow: 0 30px 80px rgba(20, 16, 43, 0.3); overflow: hidden; }
+.overlay-head { display: flex; align-items: flex-start; gap: 12px; padding: 22px 28px 14px; border-bottom: 1px solid var(--line); }
+.overlay-head > div { flex: 1; }
+.overlay-head h2 { font-size: 30px; }
+.overlay-head .x { font-size: 14px; color: var(--grey); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; background: var(--bg); }
+.overlay-body { overflow: auto; padding: 20px 28px 28px; display: flex; flex-direction: column; gap: 26px; }
