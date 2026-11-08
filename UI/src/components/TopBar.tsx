@@ -26,6 +26,7 @@ export function TopBar({ page, onPage, onTitle }: { page: Page; onPage: (page: P
       </nav>
       <div className="spacer" />
       <span className="pill">Forecast date <b>{forecastDate ? shortDate(forecastDate) : "backend offline"}</b></span>
+      <span className="topbar-stripes" aria-hidden="true"><i /><i /><i /></span>
     </header>
   );
 }

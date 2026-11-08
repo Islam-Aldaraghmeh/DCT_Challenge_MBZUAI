@@ -2,6 +2,8 @@
 
 * { box-sizing: border-box; margin: 0; }
 html, body, #root { height: 100%; }
+/* no rubber-band bounce or swipe-to-go-back when a trackpad pushes past an edge */
+html, body { overscroll-behavior: none; }
 body { font-family: var(--font); background: var(--page); color: var(--ink); font-size: 16px; }
 button { font: inherit; cursor: pointer; }
 input, select { font: inherit; }
@@ -15,8 +17,11 @@ input, select { font: inherit; }
 .pill b { color: var(--ink); }
 .tag { font-size: 12px; font-weight: 700; color: var(--violet); background: var(--tint); border-radius: 6px; padding: 1px 6px; margin-left: 6px; }
 .provenance { font-size: 12px; border-radius: 6px; padding: 1px 6px; font-weight: 700; }
-.provenance.measured { background: #e2f6ea; color: #12a150; }
-.provenance.modelled { background: #e3ebff; color: #2f6bf0; }
-.provenance.assumed { background: #fff3d6; color: #a86b00; }
+.provenance.measured { background: var(--good-soft); color: var(--good); }
+.provenance.modelled { background: var(--normal-soft); color: var(--normal-ink); }
+.provenance.assumed { background: var(--yellow-soft); color: var(--yellow-ink); }
 .provenance.planner { background: var(--tint); color: var(--violet); }
-.provenance.provisional { background: #f0f0f0; color: #666; }
+.provenance.provisional { background: var(--tint); color: var(--grey); }
+
+/* the poster's section mark: a short coloured bar above a heading */
+.accent::before { content: ""; display: block; width: 56px; height: 5px; margin-bottom: 8px; background: var(--aqua); }

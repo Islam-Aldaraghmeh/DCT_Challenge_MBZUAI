@@ -57,7 +57,7 @@
 .empty p { font-size: 18px; color: var(--grey); }
 
 .list { padding: 8px 14px 16px; display: flex; flex-direction: column; gap: 6px; }
-.col-head, .row { display: grid; grid-template-columns: 40px 1fr 70px 70px 118px; align-items: center; gap: 10px; }
+.col-head, .row { display: grid; grid-template-columns: 38px minmax(0, 1fr) 62px 56px 104px; align-items: center; gap: 8px; }
 .col-head { padding: 4px 10px 0; font-size: 12px; color: var(--grey); }
 .group { display: flex; align-items: center; gap: 10px; padding: 10px 10px 4px; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--grey); }
 .group em { font-style: normal; font-weight: 400; letter-spacing: 0; text-transform: none; margin-left: auto; }
@@ -192,3 +192,21 @@
 .nr-seats > span:first-child { font-weight: 700; }
 .nr-group .chip.nr-country { font-size: 17px; font-weight: 700; color: var(--ink); padding: 7px 14px; }
 .nr-group .chip.nr-country:hover { border-color: var(--violet); color: var(--violet); }
+
+/* look (poster palette) */
+.flights-head h2::before { content: ""; display: block; width: 44px; height: 5px; margin-bottom: 6px; background: var(--aqua); }
+.tab.on { background: var(--violet); color: var(--bg); }
+.row { border-color: transparent; box-shadow: var(--shadow); transition: border-color 0.15s, background 0.15s; }
+.group { color: var(--violet); }
+.row .week-flights { grid-column: 1 / -1; }
+.wf.more { border-color: var(--blue); background: var(--normal-soft); color: var(--blue); }
+
+/* readability: nothing important below 13 px */
+.col-head { font-size: 14px; }
+.wf-day { font-size: 13px; }
+.week-flights.big .wf-day { font-size: 14px; }
+.slider-row small { font-size: 14px; }
+.choices label small { font-size: 13px; }
+.hist-go { font-size: 13px; }
+.hist-kind { font-size: 12px; }
+.tree-leaf small { font-size: 13px; }

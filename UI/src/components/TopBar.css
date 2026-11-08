@@ -1,6 +1,15 @@
-.topbar { display: flex; align-items: center; gap: 12px; padding: 0 28px; border-bottom: 1px solid var(--line); background: var(--bg); }
-.brand { font-size: 22px; font-weight: 700; color: var(--violet); border: 0; background: none; padding: 0; }
-.nav { display: flex; gap: 4px; margin-left: 16px; }
-.nav button { padding: 7px 14px; border-radius: 999px; border: 0; background: transparent; font-size: 17px; color: var(--grey); }
-.nav button.on { background: var(--tint); color: var(--violet); font-weight: 700; }
+.topbar { position: relative; display: flex; align-items: center; gap: 12px; padding: 0 160px 0 28px; background: var(--violet); color: var(--bg); overflow: hidden; }
+.brand { font-size: 24px; font-weight: 700; color: var(--aqua); border: 0; background: none; padding: 0; letter-spacing: 0.01em; }
+.nav { display: flex; gap: 4px; margin-left: 18px; }
+.nav button { padding: 7px 16px; border-radius: 999px; border: 0; background: transparent; font-size: 17px; color: rgba(255, 255, 255, 0.78); transition: background 0.15s, color 0.15s; }
+.nav button:hover { color: var(--bg); background: rgba(255, 255, 255, 0.1); }
+.nav button.on { background: var(--bg); color: var(--violet); font-weight: 700; }
+.topbar .pill { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.22); color: rgba(255, 255, 255, 0.8); }
+.topbar .pill b { color: var(--bg); }
 .spacer { flex: 1; }
+/* the poster's three diagonal stripes in the top-right corner, each running cleanly from the top edge to the bottom */
+.topbar-stripes { position: absolute; top: 0; right: 0; bottom: 0; width: 150px; pointer-events: none; }
+.topbar-stripes i { position: absolute; bottom: 0; width: 15px; height: 100%; transform: skewX(-40deg); transform-origin: bottom; }
+.topbar-stripes i:nth-child(1) { right: 104px; background: var(--yellow); }
+.topbar-stripes i:nth-child(2) { right: 82px; background: var(--aqua); }
+.topbar-stripes i:nth-child(3) { right: 60px; background: var(--blue); }

@@ -93,7 +93,7 @@ function DetailLine({ detail }: { detail: Detail }) {
   const toClass = detail.trend === "up" ? "bigger" : detail.trend === "down" ? "smaller" : "";
   return (
     <span className="hist-detail">
-      {detail.label}: <span className={fromClass}>{detail.from}</span> → <span className={toClass}>{detail.to}</span>
+      {detail.label}: <span className={fromClass}>{detail.from}</span> → <span className={toClass}>{detail.to}{detail.trend === "up" ? " ▲" : detail.trend === "down" ? " ▼" : ""}</span>
     </span>
   );
 }
