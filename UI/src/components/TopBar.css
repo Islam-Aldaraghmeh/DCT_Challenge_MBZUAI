@@ -1,5 +1,5 @@
 .topbar { display: flex; align-items: center; gap: 12px; padding: 0 28px; border-bottom: 1px solid var(--line); background: var(--bg); }
-.brand { font-size: 22px; font-weight: 700; color: var(--violet); }
+.brand { font-size: 22px; font-weight: 700; color: var(--violet); border: 0; background: none; padding: 0; }
 .nav { display: flex; gap: 4px; margin-left: 16px; }
 .nav button { padding: 7px 14px; border-radius: 999px; border: 0; background: transparent; font-size: 17px; color: var(--grey); }
 .nav button.on { background: var(--tint); color: var(--violet); font-weight: 700; }

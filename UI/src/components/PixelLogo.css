@@ -1,0 +1,27 @@
+/* the pixel logo: chunky pixels, an orange space invader shooting pixels off the word (timings are generated in
+   PixelLogo.tsx), an irregular pixel band underneath */
+.pixel-logo { width: min(1000px, 92vw); height: auto; display: block; overflow: visible; }
+.pixel-logo .px { shape-rendering: crispEdges; }
+.pixel-logo .w0 { fill: var(--violet); }
+.pixel-logo .w1 { fill: var(--ink); }
+.pixel-logo .falling { transform-box: fill-box; transform-origin: center; }
+.pixel-logo .shot { fill: var(--orange); opacity: 0; }
+.pixel-logo .flash { opacity: 0; transform-box: view-box; }
+.pixel-logo .spark { fill: var(--orange); }
+
+.pixel-logo .band.b0 { fill: var(--tint); }
+.pixel-logo .band.b1 { fill: var(--line); }
+.pixel-logo .band.b2 { fill: var(--lav); opacity: 0.5; }
+
+/* the invader walks on the spot: arms down, arms up */
+.pixel-logo .invader { animation: invader-hover 1.6s ease-in-out infinite; }
+.pixel-logo .frame.f0 { animation: invader-a 0.8s linear infinite; }
+.pixel-logo .frame.f1 { opacity: 0; animation: invader-b 0.8s linear infinite; }
+@keyframes invader-a { 0%, 49.9% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes invader-b { 0%, 49.9% { opacity: 0; } 50%, 100% { opacity: 1; } }
+@keyframes invader-hover { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.8px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .pixel-logo * { animation: none !important; }
+  .pixel-logo .frame.f1 { opacity: 0; }
+}

@@ -1,0 +1,20 @@
+/* The title page covers the app (which loads behind it) until "Explore the prototype". */
+.title-page { position: fixed; inset: 0; z-index: 60; display: grid; grid-template-rows: 1fr 1fr; background: var(--bg); }
+.title-media { position: relative; overflow: hidden; background: var(--ink); }
+.title-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+/* stand-in time-lapse: the sky goes from day to dusk to night and back, a sun crosses, the city lights come on */
+.title-fallback { position: absolute; inset: 0; }
+.title-fallback .sky { position: absolute; inset: 0; background: linear-gradient(180deg, var(--blue) 0%, var(--blue-soft) 18%, #f6b26b 34%, var(--violet) 52%, var(--ink) 70%, var(--ink) 82%, var(--blue) 100%); background-size: 100% 600%; animation: sky 16s linear infinite; }
+.title-fallback .sun { position: absolute; width: 70px; height: 70px; border-radius: 50%; background: var(--yellow-soft); box-shadow: 0 0 60px var(--yellow-soft); left: 10%; bottom: 20%; animation: sun 16s linear infinite; }
+.title-fallback .skyline { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 62%; fill: var(--ink); }
+.title-fallback .skyline .water { fill: #2a2350; }
+.title-fallback .lights { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background-image: radial-gradient(circle, var(--yellow-soft) 1.2px, transparent 1.6px); background-size: 23px 17px; mask-image: linear-gradient(transparent 0%, #000 40%, #000 85%, transparent 100%); opacity: 0; animation: lights 16s linear infinite; }
+@keyframes sky { from { background-position: 0 0; } to { background-position: 0 100%; } }
+@keyframes sun { 0% { transform: translate(0, 0); opacity: 1; } 35% { transform: translate(70vw, 10vh); opacity: 0.9; } 45% { transform: translate(80vw, 30vh); opacity: 0; } 85% { opacity: 0; transform: translate(0, 30vh); } 100% { transform: translate(0, 0); opacity: 1; } }
+@keyframes lights { 0%, 38% { opacity: 0; } 50%, 78% { opacity: 0.55; } 92%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .title-fallback .sky, .title-fallback .sun, .title-fallback .lights { animation: none; } }
+
+.title-text { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 24px; text-align: center; }
+.title-text h1 { font-size: clamp(44px, 8vw, 110px); font-weight: 700; letter-spacing: 0.06em; line-height: 1; color: var(--ink); }
+.title-button { height: 56px; padding: 0 32px; font-size: 20px; }

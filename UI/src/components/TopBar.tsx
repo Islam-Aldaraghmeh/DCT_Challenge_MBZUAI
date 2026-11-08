@@ -6,7 +6,7 @@ import { shortDate } from "../lib/dates";
 import "./TopBar.css";
 
 /** Brand, the two pages, the forecast date. Nothing else up here. */
-export function TopBar({ page, onPage }: { page: Page; onPage: (page: Page) => void }) {
+export function TopBar({ page, onPage, onTitle }: { page: Page; onPage: (page: Page) => void; onTitle: () => void }) {
   const [forecastDate, setForecastDate] = useState<string | null>(null);
   const { dispatch } = useScenario();
 
@@ -19,7 +19,7 @@ export function TopBar({ page, onPage }: { page: Page; onPage: (page: Page) => v
 
   return (
     <header className="topbar">
-      <div className="brand">MBZUAI Analytics</div>
+      <button className="brand" onClick={onTitle} title="Back to the title page">MBZUAI Analytics</button>
       <nav className="nav">
         <button className={page === "simulator" ? "on" : ""} onClick={() => onPage("simulator")}>Simulator</button>
         <button className={page === "optimizations" ? "on" : ""} onClick={() => onPage("optimizations")}>Optimizations</button>
