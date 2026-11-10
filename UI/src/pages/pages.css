@@ -154,3 +154,15 @@
 .plan-progress-head, .q-small { font-size: 22px; }
 .wm-section h3 { font-size: 28px; }
 .np-country { font-size: 18px; }
+
+/* Best plan: the top 5 plans by chance of reaching the target */
+.plan-options { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.plan-options h3 { font-size: 22px; margin-bottom: 4px; }
+.plan-option { display: grid; grid-template-columns: 36px 90px 120px 200px 1fr auto; gap: 14px; align-items: center; font-size: 20px; padding: 8px 0; border-top: 1px solid var(--line); }
+.plan-option-head { font-size: 13px; color: var(--grey); border-top: 0; padding: 0; }
+.plan-option .n { font-weight: 700; color: var(--grey); }
+.plan-option b { color: var(--normal-ink); } .plan-option b.good { color: var(--good); } .plan-option b.bad { color: var(--bad); }
+.plan-option small { font-size: 13px; color: var(--grey); white-space: nowrap; }
+.plan-split { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.plan-split em { font-style: normal; padding: 2px 10px; border-radius: 999px; background: var(--tint); font-size: 16px; white-space: nowrap; }
+.plan-split em b { color: var(--ink); }

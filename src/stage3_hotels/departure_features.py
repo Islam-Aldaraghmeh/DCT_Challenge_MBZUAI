@@ -59,7 +59,9 @@ def departure_features(tables, days, origins, overnight, series):
     house = np.maximum(overnight, 1.0)
     pick = np.arange(len(days))                       # row k of a window sum belongs to rows' k-th series
 
-    features = pd.DataFrame(index=pick)
+    # the columns are collected in a dict and made into one DataFrame at the end: the roll calls this once per
+    # day, and adding 24 columns one by one to a DataFrame cost more than the trees did
+    features = {}
     features["nationality"] = series.astype(float)
     features["log_overnight"] = np.log1p(np.maximum(overnight, 0))
     features["days_ahead"] = (days - origins).astype(float)
@@ -85,4 +87,4 @@ def departure_features(tables, days, origins, overnight, series):
     for column in CALENDAR_COLUMNS:
         features[column] = calendar[column].to_numpy(float)
 
-    return features[feature_names()]
+    return pd.DataFrame(features, index=pick)[feature_names()]

@@ -22,6 +22,7 @@ from Backend import paths  # noqa: F401  (puts src/ on sys.path)
 from Backend import decision_metrics as decision_metrics_module
 from Backend import chain, evidence, examples, guest_nights, measurements, ranges
 from stage2_flights import flight_train
+from stage3_hotels.fast_trees import FastDepartureEnsemble
 
 import config
 from Simulator import schedule, uncertainty
@@ -38,6 +39,11 @@ PERIODS = ["day", "week", "month"]
 BREAKDOWNS = ["all", "nationality", "region"]
 TOTAL_PERIOD = "month"         # whole-window totals use the paths calibrated at the coarsest level
 SMALL = 0.5                    # a nationality whose extra guests stay below this over the window is "not affected"
+STAY_MONTH_SHARE = 0.01        # a month enters the stay rate's range only if it carries 1% of the extra nights (tails are noise)
+PLAN_MARKETS = 6               # the plan search splits seats across the best six markets (more adds plans no one would pick)
+PLAN_MAX_UNITS = 12            # at most 12 seat steps in a search (18,564 splits over six markets); the step grows if needed
+PLAN_SEATS_FACTOR = 2          # without a seat budget the search may spend up to twice the greedy plan's seats (room to spread)
+PLAN_OPTIONS = 5               # plans returned
 MAX_SEAT_MULTIPLE = 4          # the fill of added seats was measured on increases up to 4x a route's seats; beyond is a warning
 # the route card's verdict words (decided 10 Nov: oversimple numbers that say what the problem is)
 FULL_ABOVE = 0.85              # seats filled at or above this: "planes are full"
@@ -66,6 +72,24 @@ ASSUMPTIONS = [
 
 def period_start(date, period):
     return uncertainty.period_start([pd.Timestamp(date)], period)[0]
+
+
+def seat_splits(n_markets, total_units, cap_units):
+    """Every way to give 1..total_units seat steps to n_markets markets, no market above cap_units: a list of tuples."""
+    splits = []
+
+    def fill(market, units_left, so_far):
+        if market == n_markets - 1:                                      # the last market takes what is given to it
+            for units in range(0, min(units_left, cap_units) + 1):
+                split = so_far + (units,)
+                if sum(split) > 0:
+                    splits.append(split)
+            return
+        for units in range(0, min(units_left, cap_units) + 1):
+            fill(market + 1, units_left - units, so_far + (units,))
+
+    fill(0, total_units, ())
+    return splits
 
 
 def period_label(start, period):
@@ -130,7 +154,9 @@ class Workspace:
         # guest nights: the house rolled forward on the baseline arrivals (once), and the average stay table
         self.known_hotels = self.hotels[self.hotels["date"] <= self.date]
         self.hotel_series = set(self.known_hotels["series"].unique())
-        self.baseline_house = guest_nights.roll(self.forecaster.departure_model,
+        # the departure model's trees walked in numpy (stage3_hotels/fast_trees.py): same numbers, 10x faster
+        self.fast_departure = FastDepartureEnsemble(self.forecaster.departure_model)
+        self.baseline_house = guest_nights.roll(self.fast_departure,
                                                 guest_nights.grid_with_forecast(self.known_hotels, self.baseline_arrivals),
                                                 self.window_start, self.window_end)
         self.stay_table = guest_nights.average_stay(self.hotels, self.date)
@@ -1027,8 +1053,8 @@ class Workspace:
                 same[unit] = same[unit].to_numpy() * ratio            # keep the series' same-day share
             scenario_arrivals = pd.DataFrame({"series": np.repeat(wide.columns, len(wide)), "date": np.tile(wide.index, len(wide.columns)),
                                               "arrivals_hat": wide.to_numpy().T.ravel(), "same_day_hat": same.to_numpy().T.ravel()})
-            house = guest_nights.roll(self.forecaster.departure_model,
-                                      guest_nights.grid_with_forecast(self.known_hotels, scenario_arrivals), self.window_start, self.window_end)
+            house = guest_nights.roll(self.fast_departure, guest_nights.grid_with_forecast(self.known_hotels, scenario_arrivals),
+                                      self.window_start, self.window_end, series=rollable)       # only the touched nationalities
             for unit in rollable:
                 delta[unit] = (house["overnight_guests"][unit] - self.baseline_house["overnight_guests"][unit]).reindex(self.days).fillna(0.0).to_numpy()
 
@@ -1043,6 +1069,22 @@ class Workspace:
             if unit in new_units:
                 delta[unit] = point[unit].to_numpy() * stay[:, column]
         night_paths = paths * stay[np.newaxis]
+
+        # the stay chain (the Hotel nights tab): the departure rate the extra guests meet, from the scenario roll
+        rate = np.full((len(self.days), len(units)), np.nan)
+        for column, unit in enumerate(units):
+            if unit in rollable:
+                rate[:, column] = house["rate"][unit].reindex(self.days).to_numpy()
+            else:
+                rate[:, column] = 1.0 / stay[:, column]        # not rolled: its average stay, read as a daily rate
+        chain = self.stay_chain(rate, np.abs(delta.to_numpy()))
+        guests_total = self.window_total(point, paths) if units else {"forecast": 0.0, "low": 0.0, "high": 0.0}
+        nights = chain["nights_per_guest"]
+        chain.update({"stay_source": "modelled" if rollable else "assumed",
+                      "extra_guests_low": round(float(guests_total["low"])), "extra_guests_high": round(float(guests_total["high"])),
+                      "chain_nights": None if nights is None else round(guests_total["forecast"] * nights),
+                      "chain_low": None if nights is None else round(guests_total["low"] * nights),
+                      "chain_high": None if nights is None else round(guests_total["high"] * nights)})
 
         views = []
         for period in PERIODS:
@@ -1069,12 +1111,45 @@ class Workspace:
         return {"forecast_date": str(self.date.date()), "window_start": str(self.window_start.date()), "window_end": str(self.window_end.date()),
                 "normal": round(total["forecast"]), "low": round(total["low"]), "high": round(total["high"]),
                 "extra_guests": round(float(point.to_numpy().sum())) if units else 0, "views": views, "average_stay": stays,
+                **chain,
                 "not_rolled": [title_case(u) for u in new_units],
                 "method": "Extra guest nights = the departure model rolled forward on baseline + extra arrivals, minus the baseline roll "
                           "(same model, same days). Nights are counted inside the forecast window only. Range: the extra arrivals' 80% range "
                           "x the nationality's average stay (nights per guest, measured on the two years before the forecast date); the stay "
                           "model's own error (1.9% per month on known arrivals) is not added.",
                 "seconds": round(time.time() - started, 2)}
+
+    def stay_chain(self, rate, weight):
+        """
+        The stay rate the scenario's extra guests meet: 1 - the departure rate of their nationality on each day of the
+        window, weighted by the extra guests in house that day (so it follows the scenario's months and mix). Per
+        calendar month and over all; the range is the lowest and highest month among those carrying at least
+        STAY_MONTH_SHARE of the extra nights. Nights per guest = 1 / departure rate (each night a guest stays with
+        the stay rate's probability; the expected number of nights is 1 / (1 - stay rate)).
+        """
+        empty = {"stay_rate": None, "stay_rate_low": None, "stay_rate_high": None, "stay_months": [], "nights_per_guest": None}
+        ok = np.isfinite(rate) & np.isfinite(weight)
+        total = float(weight[ok].sum())
+        if total <= 0:
+            return empty
+        departure = float((rate * weight)[ok].sum() / total)
+        if not 0 < departure <= 1:
+            return empty
+        labels = pd.DatetimeIndex(self.days).strftime("%Y-%m")
+        months, in_range = [], []
+        for label in sorted(set(labels)):
+            rows = (labels == label)[:, np.newaxis] & ok
+            carried = float(weight[rows].sum())
+            if carried <= 0:
+                continue
+            month_rate = 1 - float((rate * weight)[rows].sum() / carried)
+            months.append({"month": label, "stay_rate": round(month_rate, 3)})
+            if carried >= STAY_MONTH_SHARE * total:
+                in_range.append(month_rate)
+        return {"stay_rate": round(1 - departure, 3),
+                "stay_rate_low": round(min(in_range), 3) if in_range else None,
+                "stay_rate_high": round(max(in_range), 3) if in_range else None,
+                "stay_months": months, "nights_per_guest": round(1 / departure, 2)}
 
     def regional_stay(self, region):
         """The mean of the region's nationalities' average stays (for a nationality the hotel data does not have)."""
@@ -1682,11 +1757,65 @@ class Workspace:
         chance = float((totals >= request.target_guests).mean()) if nationalities else 0.0
         low = float(np.quantile(totals, 0.1)) if nationalities else 0.0
         high = float(np.quantile(totals, 0.9)) if nationalities else 0.0
+        plans, step_used = self.plan_options(markets, days, request, seats_total)
         return {"target_guests": request.target_guests, "reached": guests_so_far >= request.target_guests,
                 "chance_pct": round(100 * chance, 1), "total_seats_per_day": round(seats_total), "total_guests": round(guests_so_far),
-                "low": round(low), "high": round(high), "steps": steps,
+                "low": round(low), "high": round(high), "steps": steps, "plans": plans, "search_step_seats": step_used,
                 "note": "Own nationality, measured rates, added seats filling at 93% of the market's rate; costs are the "
-                        "planner's. Chance: share of conversion-rate draws (their measured 80% ranges) reaching the target."}
+                        "planner's. Chance: share of conversion-rate draws (their measured 80% ranges) reaching the target. "
+                        f"Plans: every split of the seats across the best {PLAN_MARKETS} markets in steps of {step_used:g} seats a day, "
+                        "within the limits, ranked by the chance of reaching the target, then by fewer seats."}
+
+    def plan_options(self, markets, days, request, greedy_seats):
+        """
+        The PLAN_OPTIONS ways to reach the target most likely to work: every split of the seats across the best
+        PLAN_MARKETS markets (in steps of step_seats, each market up to its cap, in total up to the seat budget, or
+        up to PLAN_SEATS_FACTOR x the greedy plan's seats when there is no budget), scored on the same conversion-rate
+        draws as the greedy plan: chance of reaching the target, then fewer seats, then more guests. Expected guests
+        are linear in seats, so the greedy plan is the best in expectation; spreading seats can still beat it on
+        chance, because the markets' rate ranges partly cancel. Returns (plans, the step used).
+        """
+        top = [m for m in markets if m["guests_per_100_seats"] > 0][:PLAN_MARKETS]
+        if not top:
+            return [], request.step_seats
+        most_seats = request.seat_budget if request.seat_budget is not None else PLAN_SEATS_FACTOR * max(greedy_seats, request.step_seats)
+        step = request.step_seats
+        if most_seats / step > PLAN_MAX_UNITS:
+            step = most_seats / PLAN_MAX_UNITS                         # coarser steps keep the search small
+        total_units = int(np.floor(most_seats / step + 1e-9))
+        cap_units = total_units if request.cap_per_market is None else int(np.floor(request.cap_per_market / step + 1e-9))
+        if total_units == 0 or cap_units == 0:
+            return [], step
+
+        splits = np.array(seat_splits(len(top), total_units, cap_units), dtype=float)      # [splits x markets], in units
+        seats = splits * step
+        guests_per_seat = np.array([days * m["guests_per_100_seats"] / 100 * schedule.ADDED_SEAT_FILL for m in top])
+        expected = seats @ guests_per_seat
+        rng = np.random.default_rng(ranges.SEED)
+        multipliers = ranges.rate_multipliers(self.rate_table, [m["nationality"] for m in top], rng)   # [paths x markets]
+        totals = seats @ (guests_per_seat[:, np.newaxis] * multipliers.T)                            # [splits x paths]
+        chance = (totals >= request.target_guests).mean(axis=1)
+        low = np.quantile(totals, 0.1, axis=1)
+        high = np.quantile(totals, 0.9, axis=1)
+        seats_total = seats.sum(axis=1)
+
+        order = np.lexsort((-expected, seats_total, -chance))         # chance first, then fewer seats, then more guests
+        plans = []
+        for rank, index in enumerate(order[:PLAN_OPTIONS]):
+            steps, so_far = [], 0.0
+            for column, market in enumerate(top):
+                if seats[index, column] <= 0:
+                    continue
+                guests = seats[index, column] * guests_per_seat[column]
+                so_far += guests
+                steps.append({"country": market["country"], "seats_per_day": round(seats[index, column]), "guests": round(guests),
+                              "guests_so_far": round(so_far),
+                              "reason": f"{market['guests_per_100_seats']} guests per 100 seats ({market['source']}), rank {column + 1}"})
+            plans.append({"rank": rank + 1, "chance_pct": round(100 * float(chance[index]), 1),
+                          "total_seats_per_day": round(float(seats_total[index])), "total_guests": round(float(expected[index])),
+                          "low": round(float(low[index])), "high": round(float(high[index])),
+                          "reached": bool(expected[index] >= request.target_guests), "steps": steps})
+        return plans, step
 
     @staticmethod
     def money(request):

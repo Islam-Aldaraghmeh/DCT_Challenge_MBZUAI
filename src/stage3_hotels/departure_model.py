@@ -153,38 +153,42 @@ class MonthWeekdayBenchmark:
 # Rolling guests forward
 # =====================================================================
 
-def roll_forward(model, tables, origin, end):
+def roll_forward(model, tables, origin, end, columns=None):
     """
     ONE forecast from row `origin` to row `end` (both included): guests, departures and rate per day and
     nationality. Uses the real guests of the day before the origin, and the known arrivals / same-day guests
     of every forecast day. Returns a dict of [days x series] arrays (row 0 = the origin day) and the dates.
+
+    columns: the series (column numbers) to roll; default all. Each nationality's features are its own (its
+    house, its arrivals, its weekday rate), so rolling a subset gives the same numbers for those columns and
+    leaves the others NaN. The simulator rolls only the nationalities a scenario touches.
     """
     n_days = end - origin + 1
     n_series = len(tables.series)
-    all_series = np.arange(n_series)
+    rolled = np.arange(n_series) if columns is None else np.asarray(columns)
     guests = np.full((n_days, n_series), np.nan)
     departures = np.full((n_days, n_series), np.nan)
     rates = np.full((n_days, n_series), np.nan)
 
-    guests_yesterday = tables.guests[origin - 1].copy()
-    same_day_yesterday = tables.same_day[origin - 1].copy()
+    guests_yesterday = tables.guests[origin - 1, rolled].copy()
+    same_day_yesterday = tables.same_day[origin - 1, rolled].copy()
 
     for step in range(n_days):
         day = origin + step
         overnight = np.maximum(guests_yesterday - same_day_yesterday, 0)
 
-        day_of_row = np.full(n_series, day)
-        origin_of_row = np.full(n_series, origin)
-        rate = model.predict(tables, day_of_row, origin_of_row, overnight, all_series)
+        day_of_row = np.full(len(rolled), day)
+        origin_of_row = np.full(len(rolled), origin)
+        rate = model.predict(tables, day_of_row, origin_of_row, overnight, rolled)
 
         leaving = overnight * rate
-        in_house = overnight - leaving + tables.arrivals[day]
+        in_house = overnight - leaving + tables.arrivals[day, rolled]
 
-        guests[step] = in_house
-        departures[step] = leaving
-        rates[step] = rate
+        guests[step, rolled] = in_house
+        departures[step, rolled] = leaving
+        rates[step, rolled] = rate
         guests_yesterday = in_house
-        same_day_yesterday = tables.same_day[day]
+        same_day_yesterday = tables.same_day[day, rolled]
 
     return {"guests": guests, "departures": departures, "rate": rates, "dates": tables.dates[origin:end + 1]}
 

@@ -110,7 +110,12 @@ export interface GuestNightsResponse {
   forecast_date: string; window_start: string; window_end: string;
   normal: number; low: number; high: number; extra_guests: number;
   views: View[]; average_stay: StayRow[]; not_rolled: string[]; method: string; seconds: number;
+  // the stay chain (Hotel nights tab): stay rate -> nights per guest -> guest nights
+  stay_rate: number | null; stay_rate_low: number | null; stay_rate_high: number | null; stay_months: StayMonth[];
+  nights_per_guest: number | null; stay_source: Provenance;
+  extra_guests_low: number; extra_guests_high: number; chain_nights: number | null; chain_low: number | null; chain_high: number | null;
 }
+export interface StayMonth { month: string; stay_rate: number }
 export interface AverageStayRow { nationality: string; month: number; nights_per_guest: number; arrivals_per_day: number }
 export interface AverageStayResponse { end: string; years: number; rows: AverageStayRow[] }
 
@@ -164,9 +169,10 @@ export interface PlanRequest {
   step_seats?: number;              // seats per day added per step (backend default 50)
 }
 export interface PlanStep { country: string; seats_per_day: number; guests: number; guests_so_far: number; reason: string }
+export interface PlanOption { rank: number; chance_pct: number; total_seats_per_day: number; total_guests: number; low: number; high: number; reached: boolean; steps: PlanStep[] }
 export interface PlanResponse {
   target_guests: number; reached: boolean; chance_pct: number; total_seats_per_day: number; total_guests: number;
-  low: number; high: number; steps: PlanStep[]; note: string;
+  low: number; high: number; steps: PlanStep[]; plans: PlanOption[]; search_step_seats: number; note: string;
 }
 
 /** Trust, reveal, precedents and money (Backend/schemas.py TrustResponse, RevealResponse, PrecedentsResponse, MoneyRequest / MoneyResponse). */

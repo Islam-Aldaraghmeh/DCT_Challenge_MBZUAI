@@ -7,6 +7,7 @@ import { EffectChart } from "./EffectChart";
 import { SmallMultiples, Total } from "./SmallMultiples";
 import { RouteCardPanel } from "./RouteCardPanel";
 import { EvidenceOverlay } from "../report/EvidenceOverlay";
+import { NightsOverlay } from "../report/NightsOverlay";
 import "./stage.css";
 
 // the daily and weekly views show a page at a time (so their labels stay big), moved with Earlier / Later
@@ -19,7 +20,7 @@ const PAGE_WORDS: Record<Period, string> = { day: "7 days", week: "8 weeks", mon
 /** The right panel: the title with the year, the view menu, the summary and the chart. An empty chart before any run. */
 export function Stage() {
   const { state, isStale } = useScenario();
-  const [overlay, setOverlay] = useState<"evidence" | null>(null);
+  const [overlay, setOverlay] = useState<"evidence" | "nights" | null>(null);
   const result = state.result;
   const { period, breakdown } = state.view;
   const showRange = state.view.showRange && period !== "day";     // no range at day level: see ViewMenu
@@ -51,9 +52,11 @@ export function Stage() {
         <h2>Extra arrivals brought in by the scenario <span className="year">{yearTitle}</span></h2>
         <span className="stage-actions">
           <button className="btn btn-outline" onClick={() => setOverlay("evidence")} disabled={!result} title={result ? "How the model got these numbers" : "Run a simulation first"}>Evidence</button>
+          <button className="btn btn-outline" onClick={() => setOverlay("nights")} disabled={!result} title={result ? "Guest nights and revenue" : "Run a simulation first"}>Convert to hotel nights</button>
         </span>
       </div>
       {result && overlay === "evidence" && <EvidenceOverlay result={result} onClose={() => setOverlay(null)} />}
+      {result && overlay === "nights" && <NightsOverlay onClose={() => setOverlay(null)} />}
       <ViewMenu />
       {isStale && result && <p className="stale">Changes not run yet: the chart shows the previous scenario.</p>}
       {state.error && <p className="error">{state.error}</p>}

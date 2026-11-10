@@ -9,7 +9,7 @@ forward on the baseline (before and after, same model): the extra guests also ch
 departure rate reads, so the difference is taken from two rolls rather than scaled.
 
     grid = grid_with_forecast(known, forecast)          # known hotel days + the forecast days (arrivals, same-day)
-    house = roll(model, grid, first_day, last_day)      # [days x series] guests in house, same-day, overnight
+    house = roll(model, grid, first_day, last_day)      # [days x series] guests in house, same-day, overnight, rate
     stay = average_stay(hotels, end)                    # nights per guest by nationality and calendar month (Little's law)
 
 Not validated the way the rest is: guests in house from KNOWN arrivals is back-tested (1.9% per month); from FORECAST
@@ -43,18 +43,22 @@ def grid_with_forecast(known, forecast):
     return grid.sort_values(["series", "date"]).reset_index(drop=True)
 
 
-def roll(model, grid, first_day, last_day):
-    """Guests in house per day and series from first_day to last_day, as DataFrames [days x series]:
-    {"guests", "same_day", "overnight_guests"} (overnight = guests - same-day: the ones who stay the night)."""
+def roll(model, grid, first_day, last_day, series=None):
+    """Guests in house per day and series from first_day to last_day, as DataFrames [days x series]
+    (series: the names to roll, default all; the others come back NaN):
+    {"guests", "same_day", "overnight_guests", "rate"} (overnight = guests - same-day: the ones who stay the night;
+    rate = the departure rate the model predicted that day, per series)."""
     tables = HotelTables(grid)
     origin, end = tables.row_of(first_day), tables.row_of(last_day)
     if np.isnan(tables.guests[origin - 1]).any():
         raise ValueError(f"guests in house are not published on {tables.dates[origin - 1].date()}: the roll cannot start")
-    result = roll_forward(model, tables, origin, end)
+    columns = None if series is None else [list(tables.series).index(name) for name in series]
+    result = roll_forward(model, tables, origin, end, columns)
     dates = pd.DatetimeIndex(result["dates"])
     guests = pd.DataFrame(result["guests"], index=dates, columns=tables.series)
     same_day = pd.DataFrame(tables.same_day[origin:end + 1], index=dates, columns=tables.series)
-    return {"guests": guests, "same_day": same_day, "overnight_guests": (guests - same_day).clip(lower=0)}
+    rate = pd.DataFrame(result["rate"], index=dates, columns=tables.series)
+    return {"guests": guests, "same_day": same_day, "overnight_guests": (guests - same_day).clip(lower=0), "rate": rate}
 
 
 def average_stay(hotels, end):

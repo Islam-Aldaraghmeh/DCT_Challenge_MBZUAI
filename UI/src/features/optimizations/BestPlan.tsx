@@ -1,13 +1,26 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
-import type { PlanResponse } from "../../api/types";
+import type { PlanOption, PlanResponse, RouteInfo } from "../../api/types";
 import { n0 } from "../../lib/format";
+import { useScenario } from "../../state/ScenarioContext";
+import { changeRow, type FlightRow } from "../../state/scenario";
+import { useRoutes } from "../flights/useRoutes";
 import { SEASONS } from "./seasons";
+
+/** The plan gives seats per country; the simulator edits routes. The country's biggest scheduled route takes the
+ *  seats (charter / private flights are not a route to grow). */
+function biggestRoute(country: string, routes: RouteInfo[]): RouteInfo | null {
+  const candidates = routes.filter((route) => route.country === country && route.airline !== "Private");
+  if (candidates.length === 0) return null;
+  return candidates.reduce((best, route) => (route.seats_per_day > best.seats_per_day ? route : best));
+}
 
 /** "Best plan within limits": a target of extra hotel guests, a season and two limits (seats a day in total, seats a
  *  day per market) in one sentence; the backend's goal-seek returns the seats to add market by market, the guests
  *  they bring and the chance the plan reaches the target. The plan updates as the sentence changes. */
-export function BestPlan({ onBack }: { onBack: () => void }) {
+export function BestPlan({ onBack, onSimulator }: { onBack: () => void; onSimulator: () => void }) {
+  const { dispatch } = useScenario();
+  const routes = useRoutes();
   const [target, setTarget] = useState(2000);
   const [season, setSeason] = useState("Sep–Nov 2025");
   const [budget, setBudget] = useState<number | "">(500);
@@ -28,6 +41,19 @@ export function BestPlan({ onBack }: { onBack: () => void }) {
     }, 350);
     return () => window.clearTimeout(timer);
   }, [target, season, budget, cap]);
+
+  // a plan as a scenario: one edit per country on its biggest route, +seats a day over the season; the planner runs it
+  const simulate = (option: PlanOption) => {
+    const [start, end] = SEASONS[season];
+    const rows: FlightRow[] = [];
+    for (const step of option.steps) {
+      const route = biggestRoute(step.country, routes);
+      if (!route) continue;
+      rows.push({ ...changeRow("edit_route", route, { start, end }), seatsChange: step.seats_per_day });
+    }
+    dispatch({ type: "load", rows, overrides: {}, label: `Plan ${option.rank}: ${option.steps.map((step) => `${step.country} +${n0(step.seats_per_day)}`).join(", ")}` });
+    onSimulator();
+  };
 
   const number = (value: number | "", set: (value: number | "") => void, label: string) => (
     <input className="qnum" type="number" min={0} step={50} value={value} aria-label={label}
@@ -93,6 +119,24 @@ export function BestPlan({ onBack }: { onBack: () => void }) {
               ))}
               {plan.steps.length === 0 && <p className="muted">No country can take seats within these limits.</p>}
             </div>
+
+            {/* the five plans most likely to reach the target within the limits: chance, seats, guests, and the split */}
+            {plan.plans.length > 0 && (
+              <div className="plan-options">
+                <h3>Top 5 plans by chance of reaching {n0(plan.target_guests)}</h3>
+                <div className="plan-option plan-option-head"><span>#</span><span>Chance</span><span>Seats a day</span><span>Guests</span><span>Split</span><span /></div>
+                {plan.plans.map((option) => (
+                  <div key={option.rank} className="plan-option">
+                    <span className="n">{option.rank}</span>
+                    <b className={option.chance_pct >= 50 ? "good" : "bad"}>{Math.round(option.chance_pct)}%</b>
+                    <b>{n0(option.total_seats_per_day)}</b>
+                    <span><b>{n0(option.total_guests)}</b> <small>{n0(option.low)} to {n0(option.high)}</small></span>
+                    <span className="plan-split">{option.steps.map((step) => <em key={step.country}><b>{step.country}</b> +{n0(step.seats_per_day)}</em>)}</span>
+                    <button className="btn btn-outline" onClick={() => simulate(option)} title="Put this plan in the simulator as route edits">Simulate</button>
+                  </div>
+                ))}
+              </div>
+            )}
           </>
         )}
       </div>

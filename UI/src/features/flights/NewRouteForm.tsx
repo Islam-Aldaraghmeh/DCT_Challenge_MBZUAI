@@ -87,7 +87,8 @@ export function NewRouteForm({ onDone, onBack }: { onDone: () => void; onBack: (
           <h4>2 · City</h4>
           <div className="nr-group">
             {(known?.cities ?? []).map((c) => <button key={c} className={`chip${city === c ? " on" : ""}`} onClick={() => setCity(c)}>{c}</button>)}
-            {!known && <input className="find nr-other" placeholder="Type the city" value={city} onChange={(e) => setCity(e.target.value)} />}   {/* a country new to the data has no cities to pick */}
+            {/* a city can always be typed: a country without flights has no chips, and a new city on a known country is a new route too */}
+            <input className="find nr-other" placeholder={known?.cities.length ? "Another city" : "Type the city"} value={known?.cities.includes(city) ? "" : city} onChange={(e) => setCity(e.target.value)} />
           </div>
         </section>
       )}

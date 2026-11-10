@@ -343,6 +343,17 @@ class PlanStep(BaseModel):
     reason: str
 
 
+class PlanOption(BaseModel):
+    rank: int
+    chance_pct: float                           # share of conversion-rate draws in which the plan reaches the target
+    total_seats_per_day: float
+    total_guests: float                         # expected
+    low: float
+    high: float
+    reached: bool                               # expected guests at or above the target
+    steps: list[PlanStep]
+
+
 class PlanResponse(BaseModel):
     target_guests: float
     reached: bool
@@ -351,7 +362,9 @@ class PlanResponse(BaseModel):
     total_guests: float
     low: float
     high: float
-    steps: list[PlanStep]
+    steps: list[PlanStep]                       # the greedy plan (best in expectation)
+    plans: list[PlanOption]                     # the plans most likely to reach the target within the limits, best first
+    search_step_seats: float                    # the seat step the plan search used (coarser than step_seats when the budget is large)
     note: str
 
 
@@ -435,6 +448,11 @@ class StayRow(BaseModel):
     source: Provenance
 
 
+class StayMonth(BaseModel):
+    month: str                                  # "2025-09"
+    stay_rate: float
+
+
 class GuestNightsResponse(BaseModel):
     forecast_date: str
     window_start: str
@@ -446,6 +464,18 @@ class GuestNightsResponse(BaseModel):
     views: list[View]                           # extra guests staying the night, per period x breakdown (noise = 0)
     average_stay: list[StayRow]
     not_rolled: list[str]                       # nationalities new to the hotel data: nights = arrivals x region's stay
+    # the stay chain (the Hotel nights tab): stay rate -> nights per guest -> guest nights, all from the scenario roll
+    stay_rate: Optional[float]                  # 1 - departure rate met by the extra guests, weighted by the extra house
+    stay_rate_low: Optional[float]              # lowest and highest month of the scenario
+    stay_rate_high: Optional[float]
+    stay_months: list[StayMonth]
+    nights_per_guest: Optional[float]           # 1 / (1 - stay rate)
+    stay_source: Provenance                     # modelled (the departure model) / assumed (nationality not in the hotel data)
+    extra_guests_low: float                     # the extra guests' 80% range
+    extra_guests_high: float
+    chain_nights: Optional[float]               # extra guests x nights per guest, with the guests' range
+    chain_low: Optional[float]
+    chain_high: Optional[float]
     method: str
     seconds: float
 

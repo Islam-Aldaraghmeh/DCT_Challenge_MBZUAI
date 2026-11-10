@@ -42,3 +42,16 @@
 .driver-rank.up { background: var(--good); } .driver-rank.down { background: var(--bad); }
 .driver-text { font-size: 19px; font-weight: 700; color: var(--ink); }
 .driver-effect { font-weight: 400; }
+
+/* Hotel nights: four lines, centred, no charts */
+.nights { display: flex; flex-direction: column; gap: 18px; max-width: 820px; margin: 0 auto; width: 100%; }
+.nights-top { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; font-size: 24px; font-weight: 700; color: var(--ink); padding-bottom: 10px; }
+.nights-top .provenance { font-size: 18px; padding: 4px 14px; border-radius: 999px; font-style: normal; text-transform: capitalize; }
+.nights-top b { font-size: 64px; line-height: 1; color: var(--normal-ink); }
+.nights-range { font-size: 20px; color: var(--grey); font-weight: 700; }
+.nights-line { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 16px; padding: 16px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); font-size: 22px; font-weight: 700; color: var(--ink); }
+.nights-line b { font-size: 34px; color: var(--normal-ink); white-space: nowrap; }
+.nights-line .chain-range { font-size: 20px; }
+.nights-how { font-size: 18px; color: var(--grey); white-space: nowrap; }
+.nights-line input { width: 180px; font-size: 28px; font-weight: 700; padding: 6px 12px; border: 1.5px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--bg); text-align: right; }
+.nights-revenue { border-left: 5px solid var(--violet); }
