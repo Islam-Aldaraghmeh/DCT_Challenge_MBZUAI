@@ -1,5 +1,5 @@
 /** Every call to the backend, one function each. Relative URLs: Vite proxies /api to :8000. */
-import type { CountryInfo, Edit, HealthResponse, MoneyRequest, MoneyResponse, Period, PlanRequest, PlanResponse, PrecedentsResponse, RankRow, RevealResponse, TrustResponse, ReportResponse, RouteCard, RouteInfo, ScenarioRequest, ScenarioResponse, WhyResponse } from "./types";
+import type { ChainResponse, CountryInfo, Edit, HealthResponse, MoneyRequest, MoneyResponse, Period, PlanRequest, PlanResponse, PrecedentsResponse, RankRow, RevealResponse, TrustResponse, ReportResponse, RouteCard, RouteInfo, ScenarioRequest, ScenarioResponse, WhyResponse } from "./types";
 
 async function get<T>(url: string): Promise<T> {
   const response = await fetch(url);
@@ -39,6 +39,7 @@ export const api = {
     return get<WhyResponse>(`/api/why?${query}`);
   },
   scenario: (request: ScenarioRequest) => post<ScenarioResponse>("/api/scenario", request),
+  chain: (request: ScenarioRequest) => post<ChainResponse>("/api/chain", request),
   report: (request: ScenarioRequest) => post<ReportResponse>("/api/report", request),
   plan: (request: PlanRequest) => post<PlanResponse>("/api/plan", request),
   precedents: (edit: Edit) => post<PrecedentsResponse>("/api/precedents", edit),

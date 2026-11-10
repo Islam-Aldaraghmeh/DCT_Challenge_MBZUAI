@@ -53,7 +53,6 @@ export function FlightList() {
         ) : state.rows.length === 0 ? (
           <div className="empty">
             <h1>What if the flights change?</h1>
-            <p>Try add a change and find out.</p>
             <Button onClick={() => setAdding(true)}>+ Add a change</Button>
           </div>
         ) : (

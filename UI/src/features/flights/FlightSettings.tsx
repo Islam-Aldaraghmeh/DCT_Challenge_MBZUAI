@@ -9,7 +9,7 @@ import { WEEKDAYS } from "../../lib/dates";
 import { pct } from "../../lib/format";
 import { countryFacts, noHotelDataNote, useCountries, useRoutes } from "./useRoutes";
 import { WeekFlights } from "./WeekFlights";
-import { DEFAULT_SEATS_PER_FLIGHT } from "../../state/scenario";
+import { OthersMix } from "./OthersMix";
 
 const OTHERS: { key: Others; label: string; text: string }[] = [
   { key: "region", label: "Region estimate", text: "Other nationalities on these flights counted at the region's median conversion rate, spread by the country's resident mix (assumed)." },
@@ -58,7 +58,7 @@ export function FlightSettings({ row }: { row: FlightRow }) {
         )}
         {notDaily && (
           <p className="no-data-note">This route flies about {usual.days_per_week} days a week, but the data does not say which days. A change in seats per
-            day is applied to every day, so days it does not fly now would gain flights too. To add flights on chosen days, use Extra flights below.</p>
+            day is applied to every day, so days it does not fly now would gain flights too. To stop it on chosen days, use Flight schedule below.</p>
         )}
         {row.type !== "remove" && row.seatsChange === undefined && !(row.type === "new_route" && row.extraFlights) && (
           <div className="dl"><span>Seats per day</span>
@@ -68,15 +68,8 @@ export function FlightSettings({ row }: { row: FlightRow }) {
         )}
         {row.type === "edit_route" || (row.type === "new_route" && row.extraFlights) ? (
           <>
-            <div className="dl top"><span>{row.type === "new_route" ? "Flights" : "Extra flights"}</span>
-              <span className="wf-block">
-                <WeekFlights row={row} big />
-                <small>Right click to subtract</small>
-              </span>
-            </div>
-            <div className="dl"><span>Seats per flight</span>
-              <span className="slider-row"><Stepper value={row.seatsPerFlight ?? DEFAULT_SEATS_PER_FLIGHT} step={10} min={10} onChange={(seatsPerFlight) => update({ seatsPerFlight })} />
-                <small>Your number: the data has no aircraft sizes. About 180 for a narrow-body, 300 for a wide-body.</small></span>
+            <div className="dl top"><span>Flight schedule</span>
+              <WeekFlights row={row} big />
             </div>
           </>
         ) : (
@@ -116,14 +109,14 @@ export function FlightSettings({ row }: { row: FlightRow }) {
                 {OTHERS.map((choice) => (
                   <label key={choice.key} className={others === choice.key ? "on" : ""}>
                     <input type="radio" checked={others === choice.key} onChange={() => dispatch({ type: "setOverride", route: row.route, override: { others: choice.key } })} />
-                    <b>{choice.label}</b><small>{choice.text}</small>
+                    <b>{choice.label}</b>
                   </label>
                 ))}
+                {others === "region" && <OthersMix row={row} />}
                 {others === "rate" && (
                   <span className="slider-row">
                     <input type="range" min={0} max={50} value={Math.round((override.other_rate ?? 0.1) * 100)} onChange={(e) => dispatch({ type: "setOverride", route: row.route, override: { other_rate: Number(e.target.value) / 100 } })} />
                     <PercentInput value={override.other_rate ?? 0.1} min={0} max={50} label="Other-nationality rate" onChange={(v) => dispatch({ type: "setOverride", route: row.route, override: { other_rate: v / 100 } })} />
-                    <small>check-ins per 100 non-own passengers (reference research measured about 10, range 0 to 22)</small>
                   </span>
                 )}
               </span>

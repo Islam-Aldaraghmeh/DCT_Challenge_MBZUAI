@@ -31,13 +31,11 @@ export function OptimizationsPage({ onSimulator }: { onSimulator: () => void }) 
   return (
     <div className="page">
       <h1>Optimizations</h1>
-      <p className="sub">Pick a question. Set one or two things. Run.</p>
       <div className="cards">
         {CARDS.map((card, index) => (
           <div key={card.key} className="card">
             <div className="ico">{index + 1}</div>
             <h3>{card.title}</h3>
-            <p>{card.text}</p>
             <button className="btn btn-primary" onClick={() => setQuestion(card.key)}>Open{!CONNECTED.includes(card.key) && " (not connected yet)"}</button>
           </div>
         ))}

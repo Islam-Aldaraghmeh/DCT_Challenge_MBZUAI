@@ -31,7 +31,7 @@ export function AddChange({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="picker" onClick={onClose}>
-      <div className="pbox" onClick={(event) => event.stopPropagation()}>
+      <div className="pbox add-box" onClick={(event) => event.stopPropagation()}>
         <div className="pbox-head"><h2>Add a change</h2><Segmented<Kind> options={KINDS} value={kind} onChange={setKind} /><button className="x" onClick={onClose}>✕ Close</button></div>
         {kind === "New route" ? <NewRouteForm onDone={onClose} onBack={() => setKind("Edit a route")} /> : (
           <>

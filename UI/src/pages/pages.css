@@ -139,3 +139,18 @@
 .card:nth-child(4) { border-top-color: var(--violet); } .card:nth-child(5) { border-top-color: var(--cyan); }
 .card .ico { border-radius: 50%; background: var(--violet); color: var(--bg); }
 .out { background: var(--bg); border-top: 0; border-radius: var(--radius); padding: 20px 22px; box-shadow: var(--shadow); }
+
+/* Optimizations: no grey sentences (legends, hints, progress and empty notes), and everything drawn much bigger */
+.page .how, .page .muted { display: none; }
+.page > * { zoom: 1.4; }
+.page .btn { height: auto; padding: 12px 26px; font-size: 20px; }
+/* Optimizations: the black text bigger again (on top of the 1.4x above) */
+.page h1 { font-size: 48px; }
+.card h3 { font-size: 32px; }
+.q { font-size: 40px; }
+.q select, .q .qnum, .q .q-pill, .q .q-stepper .stepper-input { font-size: 30px; height: 56px; }
+.ans { font-size: 28px; }
+.rk, .plan-row, .tf-row { font-size: 21px; }
+.plan-progress-head, .q-small { font-size: 22px; }
+.wm-section h3 { font-size: 28px; }
+.np-country { font-size: 18px; }

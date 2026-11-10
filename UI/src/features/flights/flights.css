@@ -1,10 +1,11 @@
 .flights { border-right: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; position: relative; background: var(--bg); height: 100%; }
-.flights-head { padding: 20px 22px 10px; display: flex; align-items: center; gap: 10px; }
-.flights-head h2 { font-size: 26px; flex: 1; }
-.tabs { display: flex; gap: 6px; padding: 0 22px 10px; border-bottom: 1px solid var(--line); align-items: center; }
-.tab { padding: 7px 12px; border-radius: 999px; border: 0; background: transparent; font-size: 15px; color: var(--grey); }
+.flights-head { padding: 20px 22px 14px; display: flex; align-items: center; gap: 10px; }
+.flights-head h2 { font-size: 34px; flex: 1; }
+.flights-head .btn { height: auto; padding: 16px 30px; border-radius: 999px; font-size: 23px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 22px 14px; border-bottom: 1px solid var(--line); align-items: center; }
+.tab { padding: 8px 11px; border-radius: 999px; border: 0; background: transparent; font-size: 24px; color: var(--grey); }
 .tab.on { background: var(--tint); color: var(--violet); font-weight: 700; }
-.find { margin-left: auto; height: 34px; border-radius: 999px; border: 1px solid var(--line); padding: 0 12px; flex: 0 1 150px; min-width: 90px; }
+.find { height: 46px; border-radius: 999px; border: 1px solid var(--line); padding: 0 18px; flex: 1 1 100%; font-size: 18px; }
 
 /* undo / redo, at the top of the History tab */
 .undo-redo { display: flex; gap: 8px; }
@@ -52,9 +53,10 @@
 .pill.small { height: 30px; padding: 0 12px; font-size: 14px; }
 .spacer { flex: 1; }
 
-.empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; padding: 24px; }
-.empty h1 { font-size: 40px; line-height: 1.05; }
-.empty p { font-size: 18px; color: var(--grey); }
+.empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; text-align: center; padding: 24px; }
+.empty h1 { font-size: clamp(48px, 4.6vw, 68px); line-height: 1; }
+.empty p { font-size: clamp(22px, 1.9vw, 28px); color: var(--grey); }
+.empty .btn { height: auto; margin-top: 10px; padding: 22px 48px; border-radius: 999px; font-size: clamp(26px, 2.2vw, 34px); }
 
 .list { padding: 8px 14px 16px; display: flex; flex-direction: column; gap: 6px; }
 .col-head, .row { display: grid; grid-template-columns: 38px minmax(0, 1fr) 62px 56px 104px; align-items: center; gap: 8px; }
@@ -76,9 +78,9 @@
 .link { background: none; border: 0; padding: 0; font: inherit; color: inherit; font-weight: inherit; text-decoration: underline; text-decoration-color: var(--lav); text-underline-offset: 3px; cursor: pointer; }
 
 /* the settings pop-up */
-.dl { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 10px; font-size: 15px; }
+.dl { display: grid; grid-template-columns: 200px 1fr; align-items: center; gap: 10px; font-size: 15px; }
 .dl.top { align-items: start; }
-.dl > span:first-child { font-weight: 700; color: var(--ink); }      /* the setting's name: Seats per day, Days, Dates… */
+.dl > span:first-child { font-size: 23px; line-height: 1.1; font-weight: 700; color: var(--ink); }      /* the setting's name: Seats per day, Days, Dates… */
 .link.danger { color: var(--bad); text-decoration-color: var(--bad); }
 .days { display: flex; gap: 5px; }
 .days button { width: 30px; height: 30px; border-radius: 8px; border: 1.5px solid var(--violet); background: #fff; color: var(--violet); font-weight: 700; }
@@ -93,7 +95,7 @@
 .choices label { display: grid; grid-template-columns: 18px 1fr; column-gap: 8px; align-items: center; padding: 8px 10px; border: 1.5px solid var(--line); border-radius: 10px; cursor: pointer; }
 .choices label.on { border-color: var(--violet); background: var(--tint); }
 .choices label input { grid-row: 1 / 3; accent-color: var(--violet); }
-.choices label b { font-size: 15px; }
+.choices label b { font-size: 19px; }
 .choices label small { font-size: 12px; color: var(--grey); }
 
 .picker { position: fixed; inset: 0; background: rgba(20,16,43,0.35); display: flex; align-items: flex-start; justify-content: center; padding-top: 70px; z-index: 20; }
@@ -102,6 +104,11 @@
 .pbox-head { display: flex; align-items: center; gap: 12px; }
 .pbox-head h2 { font-size: 26px; }
 .pbox-head > div { flex: 1; }
+/* Add a change: the box keeps its size, everything inside it is drawn 1.2x bigger in the same proportions */
+.add-box > * { zoom: 1.2; }
+/* the three kinds of change are big, easy targets */
+.add-box .pbox-head .segmented { padding: 4px; }
+.add-box .pbox-head .segmented button { padding: 12px 24px; font-size: 22px; }
 .x { font-size: 14px; color: var(--grey); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; background: #fff; }
 .regions { display: flex; gap: 6px; flex-wrap: wrap; }
 .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
@@ -210,3 +217,18 @@
 .hist-go { font-size: 13px; }
 .hist-kind { font-size: 12px; }
 .tree-leaf small { font-size: 13px; }
+
+/* the flight schedule toggles: yes (flies, violet) or no (does not fly, red) */
+.wf.yes { border-color: var(--violet); background: var(--violet); color: var(--bg); }
+.wf.no { border-color: var(--bad); background: var(--bad-soft); color: var(--bad); }
+.wf.yes:hover { color: var(--bg); }
+
+/* Region estimate: the other nationalities on the route's flights, as shares */
+.mix { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 10px; background: var(--tint); }
+.mix-title { font-size: 17px; color: var(--ink); margin-bottom: 2px; }
+.mix-row { display: grid; grid-template-columns: 150px 1fr 48px; gap: 10px; align-items: center; font-size: 16px; }
+.mix-name { font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mix-bar { height: 12px; border-radius: 999px; background: var(--bg); overflow: hidden; }
+.mix-bar i { display: block; height: 100%; border-radius: 999px; background: var(--violet); }
+.mix-pct { text-align: right; color: var(--violet); }
+.mix-wait { font-size: 15px; color: var(--grey); }

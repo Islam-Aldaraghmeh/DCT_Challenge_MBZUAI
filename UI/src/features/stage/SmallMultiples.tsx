@@ -3,6 +3,15 @@ import { signed } from "../../lib/format";
 import { REGION_ORDER, knownCountry, useCountries } from "../flights/useRoutes";
 import { EffectChart } from "./EffectChart";
 
+/** A chart's total over the window, with its 80% range under it: low in red, high in green. */
+export function Total({ normal, low, high }: { normal: number; low: number; high: number }) {
+  return (
+    <b className={`total ${normal >= 0 ? "good" : "bad"}`}>{signed(normal)}
+      <small><span className="low">{signed(low)}</span> to <span className="high">{signed(high)}</span></small>
+    </b>
+  );
+}
+
 interface Props {
   series: Series[];
   period: Period;
@@ -23,7 +32,7 @@ export function SmallMultiples({ series, period, showRange, visible, startsAtFor
     <div key={one.label} className="multiple">
       <EffectChart points={visible(one.points)} period={period} showRange={showRange} height={500} title={one.label}
         startsAtForecast={startsAtForecast} forecastDate={forecastDate} />
-      <b className={one.normal >= 0 ? "good" : "bad"}>{signed(one.normal)}<small>{signed(one.low)} to {signed(one.high)}</small></b>
+      <Total normal={one.normal} low={one.low} high={one.high} />
     </div>
   );
   if (!byRegion) return <div className="multiples">{series.map(chart)}</div>;

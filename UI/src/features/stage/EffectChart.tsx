@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { Period, Point } from "../../api/types";
-import { dayName, monthName, periodText, shortDate } from "../../lib/dates";
+import { dayName, monthName } from "../../lib/dates";
 import { signed } from "../../lib/format";
 import { useWidth } from "../../lib/useWidth";
 
@@ -15,12 +15,10 @@ interface Props {
   forecastDate?: string;
 }
 
-const WHERE: Record<Period, string> = { day: "on this day", week: "in this week", month: "in this month" };
-
 /** Bars per period (normal case) with the 80% range as a line through each bar when switched on. Pure SVG drawn at
  *  the container's real width, so text keeps its size. The y axis spans only the values shown (no empty half when
- *  nothing is negative). Hovering a bar shows its period, extra guests and range. */
-export function EffectChart({ points, period, showRange, height, title, compact, startsAtForecast = true, forecastDate }: Props) {
+ *  nothing is negative). Hovering a bar shows its extra guests and, by week or month, the 80% range. */
+export function EffectChart({ points, period, showRange, height, title, compact, startsAtForecast = true }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const width = useWidth(box, 800);
   const [hover, setHover] = useState<number | null>(null);
@@ -112,14 +110,11 @@ export function EffectChart({ points, period, showRange, height, title, compact,
       </svg>
       {hovered && (
         <div className="chart-tip" style={{ left: Math.min(Math.max(hoverX, 120), width - 120), top: Math.max(hoverTop - 10, 0) }}>
-          {title && <span className="tip-group">{title}</span>}
-          <span className="tip-head">{periodText(hovered.start, period)}</span>
-          {/* the number is what matters: big and bold; the date is already clear from the axis */}
+          {/* just the number, with the 80% range under it: low (red) on the left, high (green) on the right */}
           <b className={`tip-number${hovered.normal < 0 ? " neg" : ""}`}>{Math.round(hovered.normal) === 0 ? "0" : signed(hovered.normal)}</b>
-          <span className="tip-words">{Math.round(hovered.normal) === 0 ? `no change ${WHERE[period]}` : `extra hotel guests ${WHERE[period]}`}</span>
-          {hasRange(hovered) && <span className="tip-range">80% range: {signed(hovered.low)} to {signed(hovered.high)}</span>}
-          {period === "day" && hovered.normal !== 0 && <span className="tip-range">No range at day level</span>}
-          {hover === 0 && startsAtForecast && forecastDate && <span className="tip-range">Forecast date: {shortDate(forecastDate)}</span>}
+          {period !== "day" && hasRange(hovered) && (
+            <span className="tip-bounds"><span className="low">{signed(hovered.low)}</span><span className="high">{signed(hovered.high)}</span></span>
+          )}
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { useScenario } from "../../state/ScenarioContext";
-import { NO_FLIGHTS, nextFlights, type FlightRow } from "../../state/scenario";
+import { NO_FLIGHTS, type FlightRow } from "../../state/scenario";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const LONG = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
@@ -11,27 +11,24 @@ interface ButtonsProps {
   newRoute?: boolean;                       // a new route has no flights yet: 0 is "no flights", not "as now"
 }
 
-/** Seven buttons, Mon–Sun: each click adds a flight that weekday (+1, +2 … +5), then back to none. Right-click (or
- *  shift-click) takes one away. */
+/** The flight schedule: seven yes / no toggles, Mon–Sun. On a route that flies now, "no" stops it flying that weekday
+ *  (yes = as now). On a new route, "yes" is one flight that weekday. */
 export function WeekButtons({ values, onChange, big, newRoute }: ButtonsProps) {
-  const step = (day: number, back: boolean) => {
+  const flies = (value: number) => (newRoute ? value > 0 : value !== NO_FLIGHTS);
+  const toggle = (day: number) => {
     const next = [...values];
-    next[day] = nextFlights(values[day] ?? 0, back);
+    next[day] = flies(values[day] ?? 0) ? (newRoute ? 0 : NO_FLIGHTS) : newRoute ? 1 : 0;
     onChange(next);
   };
   return (
     <span className={`week-flights${big ? " big" : ""}`} onClick={(event) => event.stopPropagation()}>
       {DAYS.map((name, day) => {
-        const value = values[day] ?? 0;
-        const flights = `${value} ${value === 1 ? "flight" : "flights"}`;
-        const now = value === NO_FLIGHTS ? "no flights" : value === 0 ? (newRoute ? "no flights" : "as now") : newRoute ? flights : `+${flights}`;
+        const yes = flies(values[day] ?? 0);
         return (
-          <button key={name} className={`wf${value > 0 ? " more" : value === NO_FLIGHTS ? " none" : ""}`}
-            onClick={(event) => step(day, event.shiftKey)} onContextMenu={(event) => { event.preventDefault(); step(day, true); }}
-            title={`${LONG[day]}: ${now}. Click to add a flight; right-click to subtract.`}
-            aria-label={`${LONG[day]}: ${now}`}>
+          <button key={name} className={`wf ${yes ? "yes" : "no"}`} onClick={() => toggle(day)} aria-pressed={yes}
+            title={`${LONG[day]}: ${yes ? "flies" : "does not fly"}. Click to switch.`} aria-label={`${LONG[day]}: ${yes ? "yes" : "no"}`}>
             <span className="wf-day">{name}</span>
-            <b className="wf-n">{value === 0 ? "·" : value === NO_FLIGHTS ? "✕" : `+${value}`}</b>
+            <b className="wf-n">{yes ? "Yes" : "No"}</b>
           </button>
         );
       })}

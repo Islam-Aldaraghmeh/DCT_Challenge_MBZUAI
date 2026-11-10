@@ -108,3 +108,11 @@ export interface PrecedentsResponse {
 }
 export interface MoneyRequest { guests: number; nights_per_guest: number; guests_per_room?: number; rate_per_night: number; cost?: number }
 export interface MoneyResponse { guest_nights: number; room_nights: number; revenue: number; cost_per_room_night: number | null; provenance: Record<string, Provenance> }
+
+/* /api/chain: how the scenario's number was built, step by step, monthly, for each changed route (Evidence tab) */
+export type ChainSource = "planner" | "modelled" | "measured" | "assumed";
+export interface ChainMonth { month: string; value: number; low?: number; high?: number; note?: string }
+export interface ChainDriver { text: string; effect: number; effect_text: string }
+export interface ChainStep { key: string; title: string; unit: string; source: ChainSource; months: ChainMonth[]; uncertainty: string; drivers: ChainDriver[] }
+export interface RouteChain { route: string; label: string; country: string; nationality: string; months: string[]; steps: ChainStep[] }
+export interface ChainResponse { forecast_date: string; normal: number; low: number; high: number; legend: Record<string, string>; routes: RouteChain[] }
