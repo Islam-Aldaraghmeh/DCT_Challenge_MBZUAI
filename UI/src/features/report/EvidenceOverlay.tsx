@@ -15,8 +15,8 @@ const show = (key: string, value: number) =>
 const monthLabel = (month: string) => new Date(`${month}-01T00:00:00`).toLocaleString("en-GB", { month: "short" });
 
 /** Evidence: how the scenario's number was built. One changed route at a time, its conversion chain from seats to hotel
- *  guests as step cards, monthly: where each step comes from (the source chip), its value per month, how uncertain
- *  it is and, on the two model steps, what drove it. Asked for once, when the tab opens. */
+ *  guests as step cards, monthly: where each step comes from (the source chip), its value per month and, on the
+ *  two model steps, what drove it. Asked for once, when the tab opens. */
 export function EvidenceOverlay({ result, onClose }: { result: ScenarioResponse; onClose: () => void }) {
   const { state } = useScenario();
   const [chain, setChain] = useState<ChainResponse | null>(null);
@@ -81,9 +81,19 @@ export function EvidenceOverlay({ result, onClose }: { result: ScenarioResponse;
   );
 }
 
-/** One step of the chain: title and source chip, a small bar per month, the uncertainty sentence, and its drivers. */
+/** A driver as one precise term (Schedule, Momentum, History, Calendar, Route age), explained by the team when presenting. */
+const DRIVERS: [RegExp, string][] = [
+  [/^the schedule itself/i, "Schedule"],
+  [/^the route's last four weeks/i, "Momentum"],
+  [/^what the route did on the same days last year/i, "History"],
+  [/^the calendar of these days/i, "Calendar"],
+  [/^the route's age/i, "Route age"],
+];
+const driverName = (text: string) => DRIVERS.find(([pattern]) => pattern.test(text))?.[1]
+  ?? (text.split(":")[0].replace(/\([^)]*\)|[\d.,%]+/g, "").trim().replace(/^./, (c) => c.toUpperCase()));
+
+/** One step of the chain: title and source chip, a small bar per month, and its drivers. */
 function StepCard({ step }: { step: ChainStep }) {
-  const strongest = Math.max(...step.drivers.map((d) => Math.abs(d.effect)), 0) || 1;
   return (
     <article className="chain-step">
       <header>
@@ -91,13 +101,12 @@ function StepCard({ step }: { step: ChainStep }) {
         <em className={`provenance ${step.source}`}>{step.source}</em>
       </header>
       <MonthBars step={step} />
-      <p className="chain-uncertainty">{step.uncertainty}</p>
       {step.drivers.length > 0 && (
         <ul className="chain-drivers">
-          {step.drivers.map((driver) => (
+          {[...step.drivers].sort((a, b) => Math.abs(b.effect) - Math.abs(a.effect)).map((driver, index) => (
             <li key={driver.text}>
-              <span className="driver-bar"><i className={driver.effect >= 0 ? "up" : "down"} style={{ width: `${(Math.abs(driver.effect) / strongest) * 100}%` }} /></span>
-              <span><b>{driver.effect_text}</b> {driver.text}</span>
+              <span className={`driver-rank ${driver.effect >= 0 ? "up" : "down"}`} title={driver.effect >= 0 ? "pushed it up" : "pushed it down"}>{index + 1}</span>
+              <span className="driver-text">{driverName(driver.text)}</span>
             </li>
           ))}
         </ul>
@@ -108,8 +117,7 @@ function StepCard({ step }: { step: ChainStep }) {
 
 const BAR = 34, PLOT = 90;
 
-/** One column per month: the value, a bar (with the 80% range as a thin line on modelled steps), the month, and the
- *  month's note (flying days, next-day share) when there is one. All columns share one scale. */
+/** One column per month: the value, a bar (with the 80% range as a thin line on modelled steps), and the month. All columns share one scale. */
 function MonthBars({ step }: { step: ChainStep }) {
   const ranged = (m: ChainMonth) => step.source === "modelled" && m.low != null && m.high != null;
   const values = step.months.flatMap((m) => (ranged(m) ? [m.value, m.low!, m.high!] : [m.value]));
@@ -128,7 +136,6 @@ function MonthBars({ step }: { step: ChainStep }) {
           </svg>
           <span className="mon">{monthLabel(m.month)}</span>
           {ranged(m) && <span className="mrange">{show(step.key, m.low!)}–{show(step.key, m.high!)}</span>}
-          {m.note && <span className="note">{m.note}</span>}
         </div>
       ))}
     </div>

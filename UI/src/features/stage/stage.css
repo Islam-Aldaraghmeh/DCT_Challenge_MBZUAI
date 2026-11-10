@@ -48,7 +48,7 @@
 .multiple b { font-size: 52px; line-height: 1.05; text-align: right; display: flex; flex-direction: column; }
 .multiple b small { font-size: 32px; font-weight: 700; line-height: 1.1; color: var(--grey); }
 .multiple b small .low { color: var(--bad); } .multiple b small .high { color: var(--good); }
-.multiple b.good { color: var(--normal-ink); } .multiple b.bad { color: var(--bad); }
+.multiple b.good { color: var(--normal-ink); } .multiple b.bad { color: var(--normal-ink); }
 
 .rcard { position: absolute; inset: 0; background: #fff; z-index: 12; padding: 20px 28px; display: flex; flex-direction: column; gap: 10px; overflow: auto; box-shadow: -20px 0 40px rgba(20,16,43,0.08); }
 .rch { display: flex; align-items: flex-start; }

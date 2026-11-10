@@ -36,7 +36,8 @@
 
 .chain-uncertainty { font-size: 16px; line-height: 1.4; color: var(--grey); }
 .chain-drivers { list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 17px; line-height: 1.35; }
-.chain-drivers li { display: grid; grid-template-columns: 70px 1fr; gap: 12px; align-items: center; }
-.driver-bar { height: 10px; border-radius: 999px; background: var(--tint); overflow: hidden; }
-.driver-bar i { display: block; height: 100%; border-radius: 999px; }
-.driver-bar i.up { background: var(--good); } .driver-bar i.down { background: var(--bad); }
+.chain-drivers li { display: grid; grid-template-columns: 34px 1fr; gap: 12px; align-items: center; }
+/* the drivers in order of strength: the rank in green (pushed the rate up) or red (pushed it down), then the factor */
+.driver-rank { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; font-weight: 700; color: var(--bg); }
+.driver-rank.up { background: var(--good); } .driver-rank.down { background: var(--bad); }
+.driver-text { font-size: 19px; font-weight: 700; color: var(--ink); }
