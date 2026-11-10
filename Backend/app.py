@@ -136,6 +136,16 @@ def average_stay():
     return workspace().average_stay()
 
 
+@app.post("/api/chain", response_model=schemas.ChainResponse)
+def chain(request: schemas.ScenarioRequest):
+    """The conversion chain of a scenario, monthly, per changed route: every number with its source, its uncertainty
+    and (for the model's rates) the three inputs that moved it. Same body as scenario."""
+    try:
+        return workspace().chain(request)
+    except (ValueError, KeyError, IndexError) as error:
+        raise HTTPException(status_code=422, detail=str(error))
+
+
 @app.post("/api/evidence", response_model=schemas.EvidenceResponse)
 def evidence(request: schemas.ScenarioRequest):
     """Every step behind the scenario's number, per affected market, with its source; the Evidence tab."""

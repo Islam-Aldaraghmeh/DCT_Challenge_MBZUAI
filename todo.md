@@ -40,6 +40,11 @@ Small plans so they are not forgotten. Details for the backend requests are in `
 ## New-country conversion rate (9 Nov finding)
 - [x] borrowed-rate doubt widened to the region's between-market spread of k (9 Nov, user decision); card and triggers say 'rough guess, planner can set it'
 
+## Evidence tab v2 (10 Nov)
+- [x] backend `POST /api/chain` (conversion chain, monthly, sources, uncertainty, drivers); spec for the UI in `evidence_UI.md`
+- [ ] UI team: rebuild the Evidence overlay on `/api/chain`, drop the Report button
+- [ ] Peru-type countries (not in the UN resident mix) get 0 other-nationality guests even when switched on: say so in the step
+
 ## Wording
 - [ ] explain the "normal ups and downs" wording (what the grey band is: the hotel forecast's own calibrated 80% range for the affected markets, and why an extra below it will not show)
 

@@ -20,7 +20,7 @@ import pandas as pd
 
 from Backend import paths  # noqa: F401  (puts src/ on sys.path)
 from Backend import decision_metrics as decision_metrics_module
-from Backend import evidence, examples, guest_nights, measurements, ranges
+from Backend import chain, evidence, examples, guest_nights, measurements, ranges
 from stage2_flights import flight_train
 
 import config
@@ -1252,6 +1252,29 @@ class Workspace:
                          "dates' errors with its own target days blanked, so later dates lend errors to earlier ones; the live scenario uses past errors only); "
                          "the size-class stretch factors and the cold-start factor (0.87, measured on real launches) were measured on the whole data, including "
                          "months the back-tests score; the added-seat fill quoted above is measured on data up to the forecast date."}
+
+    def launch_stats(self):
+        """(launches seen by the back-tests, best monthly error, median monthly error), computed once."""
+        if not hasattr(self, "launch_stats_cache"):
+            self.launch_stats_cache = examples.launch_stats(self.backtests["scored"]["flights"], self.flights)
+        return self.launch_stats_cache
+
+    def chain(self, request):
+        """The conversion chain per changed route, monthly (Backend/chain.py)."""
+        started = time.time()
+        core = self.scenario_core(request, periods=[TOTAL_PERIOD])
+        point, paths = core["point"], core["paths"][TOTAL_PERIOD]
+        total = self.window_total(point, paths)
+        routes = []
+        for route in core["extra_routes"].columns:
+            one = chain.route_chain(self, route, core, request)
+            if one is not None:
+                routes.append(one)
+        legend = {"planner": "a number the planner typed", "modelled": "a model's forecast (with its 80% range)",
+                  "measured": "estimated from the data directly, no model (with how it was measured)",
+                  "assumed": "borrowed or stated, not measured for this case"}
+        return {"forecast_date": str(self.date.date()), "normal": round(total["forecast"]), "low": round(total["low"]), "high": round(total["high"]),
+                "routes": routes, "legend": legend, "seconds": round(time.time() - started, 2)}
 
     def examples(self):
         """One worked example per challenge question (Backend/examples.py), computed once."""

@@ -346,6 +346,53 @@ class ReportResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------
+# The conversion chain (Evidence tab): every number between seats and guests, monthly, with its source
+# ---------------------------------------------------------------------
+
+class ChainMonth(BaseModel):
+    month: str                                  # YYYY-MM
+    value: float
+    low: Optional[float] = None                 # 80% range, modelled steps only
+    high: Optional[float] = None
+    note: Optional[str] = None                  # e.g. "13 flying days"
+
+
+class ChainDriver(BaseModel):
+    text: str                                   # what moved the forecast, in words, against the route a year earlier
+    effect: float                               # points of the rate (+ = pushed it up)
+    effect_text: str                            # "+2.1 points of seats filled"
+
+
+class ChainStep(BaseModel):
+    key: str                                    # seats, seats_filled, stay_share, fill, passengers, conversion, season, guests, others
+    title: str
+    unit: str
+    source: Literal["planner", "modelled", "measured", "assumed"]
+    months: list[ChainMonth]
+    uncertainty: str                            # one sentence: what the doubt is and how big
+    drivers: list[ChainDriver] = []             # top three, model steps only
+
+
+class RouteChain(BaseModel):
+    route: str
+    label: str
+    country: str
+    nationality: Optional[str]
+    months: list[str]
+    steps: list[ChainStep]
+
+
+class ChainResponse(BaseModel):
+    forecast_date: str
+    normal: float                               # the scenario's total, for the header
+    low: float
+    high: float
+    routes: list[RouteChain]
+    legend: dict[str, str]                      # what each source word means
+    seconds: float
+
+
+# ---------------------------------------------------------------------
 # Guest nights
 # ---------------------------------------------------------------------
 

@@ -30,6 +30,27 @@ def points(m, columns, labels):
     return [{"label": str(month), **{labels[c]: round(float(m.at[month, c])) for c in columns}} for month in m.index]
 
 
+def launch_stats(scored, flights):
+    """(number of launches the back-tests saw, best monthly error %, median monthly error %)."""
+    flown = flights[flights["operational"] == 1]
+    first_day = flown.groupby("route")["date"].min()
+    errors = []
+    for forecast_date, part in scored.groupby("forecast_date"):
+        forecast_date = pd.Timestamp(forecast_date)
+        for route, one in part.groupby("route"):
+            first = first_day.get(route)
+            if first is None or first <= forecast_date:
+                continue
+            m = monthly(one, ["actual", "model"])
+            flying_days = one[one["actual"] > 0]["date"].nunique()
+            if len(m) < 3 or flying_days == 0 or one["actual"].sum() / flying_days < MIN_PASSENGERS:
+                continue
+            errors.append(wmape(m["model"], m["actual"]))
+    if not errors:
+        return 0, float("nan"), float("nan")
+    return len(errors), float(min(errors)), float(np.median(errors))
+
+
 def launch_example(scored, flights):
     """A route launched after the forecast date (never seen by the model): monthly forecast vs actual over its first
     months. The best case by monthly error among launches with MIN_MONTHS months and 100+ passengers a day; the note
