@@ -1,5 +1,7 @@
 # Flights to hotel guests
 
+Quick way: put the data in `src/data/raw/`, then `./setup.sh` once and `./run.sh` every time (both print one line per step). The steps below are what they do.
+
 ## 1. Backend
 
 1. Install Python 3.14 and Node 20.

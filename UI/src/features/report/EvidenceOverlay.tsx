@@ -111,7 +111,7 @@ const BAR = 34, PLOT = 90;
 /** One column per month: the value, a bar (with the 80% range as a thin line on modelled steps), the month, and the
  *  month's note (flying days, next-day share) when there is one. All columns share one scale. */
 function MonthBars({ step }: { step: ChainStep }) {
-  const ranged = (m: ChainMonth) => step.source === "modelled" && m.low !== undefined && m.high !== undefined;
+  const ranged = (m: ChainMonth) => step.source === "modelled" && m.low != null && m.high != null;
   const values = step.months.flatMap((m) => (ranged(m) ? [m.value, m.low!, m.high!] : [m.value]));
   const high = Math.max(0, ...values), low = Math.min(0, ...values);
   const span = high - low || 1;

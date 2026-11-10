@@ -82,13 +82,14 @@ def train_flight_model(flights, cutoff, horizon, routes=None, exclude_routes=())
             "horizon": horizon}
 
 
-def forecast(trained, flights, origins, end=None, routes=None, tables=None):
+def forecast(trained, flights, origins, end=None, routes=None, tables=None, new_route_factor=NEW_ROUTE_FACTOR):
     """
     Forecasts from each origin for the model's horizon (not past `end`), with every baseline next to them.
     routes: forecast these routes (default: the routes the model was trained on; every route if it was
     trained on all).
     tables: the feature tables to use (default: the cached ones of the stage 1 grid). A scenario passes the
     tables patched for its edited routes (flight_features.replace_routes) together with its edited `flights`.
+    new_route_factor: the cold-start correction (NEW_ROUTE_FACTOR, measured); a planner may replace it.
     """
     if routes is None:
         routes = trained["routes"]
@@ -99,7 +100,7 @@ def forecast(trained, flights, origins, end=None, routes=None, tables=None):
     predictions = trained["model"].predict(rows)
     new_route = rows["route_age"].isna().to_numpy()          # never flew before the forecast date
     for column in ["lf_hat", "ratio_hat", "p2p_hat"]:
-        predictions.loc[new_route, column] = predictions.loc[new_route, column] * NEW_ROUTE_FACTOR
+        predictions.loc[new_route, column] = predictions.loc[new_route, column] * new_route_factor
     baselines = all_baselines(rows, trained["profiles"])
     return pd.concat([rows, predictions, baselines], axis=1)
 
@@ -111,7 +112,8 @@ def apply_route_overrides(rows, overrides):
         {"Kuwait | Kuwait | Jazeera Airways":   {"load_factor": 0.75},
          "India | Delhi | Air India Express":   {"load_factor": {"2025-12": 0.55, "2026-01": 0.70}, "p2p_share": 0.9}}
     A number applies to every forecast day of the route; a {"YYYY-MM": value} dict only to those months (a ramp-up),
-    the other months keep the model's rate. lf_hat / share_hat are replaced and ratio_hat / p2p_hat recomputed.
+    the other months keep the model's rate. "start" / "end" (YYYY-MM-DD) in the override limit it to those days
+    (the days of the planner's edit). lf_hat / share_hat are replaced and ratio_hat / p2p_hat recomputed.
     """
     rows = rows.copy()
     month = rows["date"].dt.strftime("%Y-%m")
@@ -119,7 +121,13 @@ def apply_route_overrides(rows, overrides):
         on_route = rows["route"] == route
         if not on_route.any():
             raise ValueError(f"route override {route!r}: not in the forecast (names look like 'Country | City | Airline')")
-        unknown_keys = set(override) - set(ROUTE_OVERRIDES)
+        if override.get("start") is not None:
+            on_route = on_route & (rows["date"] >= pd.Timestamp(override["start"]))
+        if override.get("end") is not None:
+            on_route = on_route & (rows["date"] <= pd.Timestamp(override["end"]))
+        if not on_route.any():
+            raise ValueError(f"route override {route!r}: no forecast days between its start and end")
+        unknown_keys = set(override) - set(ROUTE_OVERRIDES) - {"start", "end"}
         if unknown_keys:
             raise ValueError(f"route override {route!r}: unknown keys {sorted(unknown_keys)}; use {list(ROUTE_OVERRIDES)}")
 

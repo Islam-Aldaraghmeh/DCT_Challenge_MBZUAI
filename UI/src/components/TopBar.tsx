@@ -23,6 +23,7 @@ export function TopBar({ page, onPage, onTitle }: { page: Page; onPage: (page: P
       <nav className="nav">
         <button className={page === "simulator" ? "on" : ""} onClick={() => onPage("simulator")}>Simulator</button>
         <button className={page === "optimizations" ? "on" : ""} onClick={() => onPage("optimizations")}>Optimizations</button>
+        <button className={page === "evals" ? "on" : ""} onClick={() => onPage("evals")}>Evals</button>
       </nav>
       <div className="spacer" />
       <span className="pill">Forecast date <b>{forecastDate ? shortDate(forecastDate) : "backend offline"}</b></span>

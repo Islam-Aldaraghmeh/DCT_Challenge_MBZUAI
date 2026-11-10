@@ -9,7 +9,7 @@ black box you run once.
    Its live docs are at http://localhost:8000/docs, where every endpoint can be tried in the browser.
 2. `cd UI && npm install && npm run dev` → http://localhost:5173 (the dev server proxies `/api` to :8000).
 3. `?demo` loads and runs the Moscow / Kuwait case. `?period=month&breakdown=nationality` opens a view directly.
-   `?page=optimizations&q=markets` opens the ranking. `?open=<route name>` opens a route card.
+   `?page=optimizations&q=markets` opens the ranking. `?open=<route name>` opens a route card. `?demo&overlay=evidence` opens the Evidence tab after the demo run.
 4. `npm run build` type-checks and builds `dist/`. Keep it green.
 
 ## 2. Where things are
@@ -38,8 +38,9 @@ One component per file, a CSS file of the same name next to it where it needs st
 4. `isStale` is true when the rows changed after the last run; the stage says so until Run is pressed again.
 
 To add a screen: add a fetch function in client.ts (the types already exist for every endpoint), a component that
-calls it, and a route to it from a page. Endpoints no screen uses yet: `why`, `precedents`, `plan`, `money`,
-`report`, `trust`, `reveal`; try them on /docs to see their shapes.
+calls it, and a route to it from a page. Endpoints the backend offers beyond the scenario: `routes?start&end`, `route/schedule`, `schedules`,
+`country`, `evidence`, `guest_nights`, `average_stay`, `decision_metrics`, `evals`, `why`, `precedents`, `plan`, `money`, `report`, `trust`, `reveal`; try them on
+/docs to see their shapes. Requests for more go in `BACKEND_REQUESTS.md`.
 
 ## 4. The rules
 

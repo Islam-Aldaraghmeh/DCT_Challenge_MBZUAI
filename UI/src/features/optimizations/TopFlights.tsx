@@ -31,7 +31,7 @@ export function TopFlights({ onBack, onUse }: { onBack: () => void; onUse: () =>
 
   const candidates = routes
     .filter((route) => (picked.size === 0 || picked.has(route.country)) && route.airline !== "Private")   // private / charter flights are not schedulable
-    .sort((a, b) => b.guests_per_100_seats - a.guests_per_100_seats);
+    .sort((a, b) => (b.guests_per_100_seats ?? 0) - (a.guests_per_100_seats ?? 0));
   const candidateKey = candidates.map((route) => route.route).join("|");
 
   // one question = one ordered list of candidates, tried from the top until enough results; "more" carries on

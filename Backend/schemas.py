@@ -3,7 +3,7 @@ Backend - the contract: every request and response of the API as a Pydantic mode
 (UI/src/api/types.ts) mirror this file field for field, so this is the one place a field is defined.
 Words follow the screen: normal / low / high (an 80% range), "normal ups and downs" (noise), provenance tags.
 """
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel
 
@@ -30,23 +30,34 @@ class Edit(BaseModel):
     end: str
     business_seats: float = 0
     first_seats: float = 0
+    label: Optional[str] = None                 # shown for the route in by_route (the first label given wins)
 
 
 class RouteOverride(BaseModel):
-    """The planner's settings for one route. Rates are fractions 0-1 and replace the model's.
+    """The planner's settings for one route. Rates are fractions 0-1 and replace the model's; they apply to the
+    days of the route's edits unless start / end say otherwise.
     others: what to do with the other nationalities on the route's flights, which the data cannot measure:
       "none"    not counted (the default: own nationality only)
       "region"  counted at the region's median conversion rate, spread by the country's resident mix (assumed)
-      "rate"    counted at the planner's other_rate per non-own passenger (planner)"""
+      "rate"    counted at the planner's other_rate per non-own passenger (planner)
+    others_mix: with "region" or "rate", the share of each hotel nationality among the non-own passengers
+    (default: the UN resident mix of the country). conversion_rate: own-nationality check-ins per passenger
+    (replaces the measured k of the route's country)."""
     load_factor: Optional[float] = None         # seats filled
     p2p_share: Optional[float] = None           # share staying in Abu Dhabi
+    conversion_rate: Optional[float] = None     # own check-ins per passenger, 0-1 (measured k otherwise)
     others: Literal["none", "region", "rate"] = "none"
     other_rate: Optional[float] = None
+    others_mix: Optional[dict[str, float]] = None
+    start: Optional[str] = None                 # YYYY-MM-DD; default: the span of the route's edits
+    end: Optional[str] = None
 
 
 class ScenarioRequest(BaseModel):
     edits: list[Edit]
     route_overrides: dict[str, RouteOverride] = {}
+    added_seat_fill: float = 0.93               # P2P per added seat / the route's rate (measured; planner may change)
+    new_route_factor: float = 0.87              # cold-start correction of a new route's forecast (measured; planner may change)
 
 
 class Point(BaseModel):
@@ -94,6 +105,7 @@ class ScenarioResponse(BaseModel):
     views: list[View]                           # period x breakdown, affected markets only
     by_route: list[RouteTotal]
     affected_nationalities: list[str]
+    warnings: list[str] = []                    # e.g. a seat change beyond what the fill rule was measured on
     others_not_tracked: float                   # other-nationality guests of nationalities the hotel data does not list
     provenance: dict[str, Provenance]
     range_method: str
@@ -116,8 +128,28 @@ class RouteInfo(BaseModel):
     seats_per_day: float                        # seats per flying day
     seats_filled: float                         # forecast load factor
     stay_share: float                           # forecast P2P share
-    guests_per_100_seats: float
-    rank: int
+    guests_per_100_seats: Optional[float]       # None when the route has no flights in the range (see note)
+    rank: Optional[int]
+    note: Optional[str] = None
+
+
+class SchedulePoint(BaseModel):
+    date: str
+    seats: float
+    p2p: float                                  # forecast passengers staying in Abu Dhabi
+
+
+class RouteSchedule(BaseModel):
+    route: str
+    days: list[SchedulePoint]                   # flying days only, forecast window
+
+
+class CountryLookup(BaseModel):
+    country: str                                # the spelling the data uses (or a tidy one for a new country)
+    nationality: str                            # the hotel series name
+    region: Optional[str]
+    market: bool                                # has hotel data
+    has_flights: bool
 
 
 class MonthPoint(BaseModel):
@@ -160,7 +192,8 @@ class RankRow(BaseModel):
 class CountryInfo(BaseModel):
     country: str
     region: Optional[str]
-    market: bool
+    market: bool                                # has hotel data
+    has_flights: bool = True                    # False for world-table countries listed with ?all=true
     cities: list[str]
     airlines: list[str]
 
@@ -223,10 +256,12 @@ class RevealResponse(BaseModel):
 
 
 class WhyFactor(BaseModel):
-    factor: str                                 # "seats filled" / "stay in Abu Dhabi" / "conversion rate" / "season"
+    factor: str                                 # "seats filled" / "stay in Abu Dhabi" / "conversion rate"
     route_value: float
     versus_value: float
-    effect_pct: float                           # how much of the gap this factor explains (log share)
+    share_pct: float                            # this factor's share of the total pull, 0-100 (the shares add to 100)
+    direction: Literal["for", "against"]        # pulls towards the route being better, or the other way
+    effect_pct: float                           # raw log share of the gap (can exceed 100 when factors offset)
     flips: bool                                 # would the ranking flip if this factor took the other route's value
 
 
@@ -308,3 +343,244 @@ class MoneyResponse(BaseModel):
 
 class ReportResponse(BaseModel):
     markdown: str
+
+
+# ---------------------------------------------------------------------
+# The conversion chain (Evidence tab): every number between seats and guests, monthly, with its source
+# ---------------------------------------------------------------------
+
+class ChainMonth(BaseModel):
+    month: str                                  # YYYY-MM
+    value: float
+    low: Optional[float] = None                 # 80% range, modelled steps only
+    high: Optional[float] = None
+    note: Optional[str] = None                  # e.g. "13 flying days"
+
+
+class ChainDriver(BaseModel):
+    text: str                                   # what moved the forecast, in words, against the route a year earlier
+    effect: float                               # points of the rate (+ = pushed it up)
+    effect_text: str                            # "+2.1 points of seats filled"
+
+
+class ChainStep(BaseModel):
+    key: str                                    # seats, seats_filled, stay_share, fill, passengers, conversion, season, guests, others
+    title: str
+    unit: str
+    source: Literal["planner", "modelled", "measured", "assumed"]
+    months: list[ChainMonth]
+    uncertainty: str                            # one sentence: what the doubt is and how big
+    drivers: list[ChainDriver] = []             # top three, model steps only
+
+
+class RouteChain(BaseModel):
+    route: str
+    label: str
+    country: str
+    nationality: Optional[str]
+    months: list[str]
+    steps: list[ChainStep]
+
+
+class ChainResponse(BaseModel):
+    forecast_date: str
+    normal: float                               # the scenario's total, for the header
+    low: float
+    high: float
+    routes: list[RouteChain]
+    legend: dict[str, str]                      # what each source word means
+    seconds: float
+
+
+# ---------------------------------------------------------------------
+# Guest nights
+# ---------------------------------------------------------------------
+
+class StayRow(BaseModel):
+    nationality: str
+    nights_per_guest: float
+    source: Provenance
+
+
+class GuestNightsResponse(BaseModel):
+    forecast_date: str
+    window_start: str
+    window_end: str
+    normal: float                               # extra guest nights over the window (inside it)
+    low: float
+    high: float
+    extra_guests: float                         # the scenario's extra arrivals, for reference
+    views: list[View]                           # extra guests staying the night, per period x breakdown (noise = 0)
+    average_stay: list[StayRow]
+    not_rolled: list[str]                       # nationalities new to the hotel data: nights = arrivals x region's stay
+    method: str
+    seconds: float
+
+
+class AverageStayRow(BaseModel):
+    nationality: str
+    month: int                                  # calendar month 1-12
+    nights_per_guest: float
+    arrivals_per_day: float
+
+
+class AverageStayResponse(BaseModel):
+    end: str                                    # measured on data up to this date
+    years: int
+    rows: list[AverageStayRow]
+
+
+# ---------------------------------------------------------------------
+# Evals page: the challenge's questions and how each is tested; technical and practical accuracy side by side
+# ---------------------------------------------------------------------
+
+class ExampleChart(BaseModel):
+    points: list[dict[str, Any]]                # {"label": ..., "<series>": number, ...}
+    series: list[str]                           # the series names present in each point, in drawing order
+
+
+class Example(BaseModel):
+    title: str
+    date: str                                   # the forecast date (or the month) the example was made at
+    sentence: str                               # how the number was obtained, in words
+    chart: ExampleChart
+    table: Optional["EvidenceTable"] = None
+    note: str                                   # how typical the case is (median over all cases, etc.)
+
+
+class QuestionEval(BaseModel):
+    question: str                               # as the challenge statement asks it
+    status: Literal["tested", "partly", "not yet"]
+    how: str                                    # one sentence
+    numbers: list["EvidenceItem"]               # at most three numbers, with their source
+    example: Optional[Example] = None           # a real case scored the same way (the "See example" button)
+
+
+class CoverageRow(BaseModel):
+    level: str
+    raw_inside_pct: float
+    widen_factor: float
+
+
+class LeadRow(BaseModel):
+    model: str
+    growth_per_30_days: float                   # WMAPE points per 30 days of lead, season held fixed
+    short_lead: float
+    long_lead: float
+
+
+class EvalsResponse(BaseModel):
+    back_test_dates: list[str]
+    questions: list[QuestionEval]
+    technical: list["TrustRow"]
+    coverage: list[CoverageRow]
+    lead_effect: list[LeadRow]
+    practical: list["Headline"]
+    rules: str
+
+
+# ---------------------------------------------------------------------
+# Practical accuracy: would the decision have been right (Backend/decision_metrics.py)
+# ---------------------------------------------------------------------
+
+class Headline(BaseModel):
+    title: str                                  # "Pick the better of two routes"
+    value: str                                  # "86%"
+    sentence: str                               # one plain sentence a planner can repeat
+
+
+class GapRow(BaseModel):
+    gap: str                                    # "over 50%"
+    pairs: int
+    hit_pct: float
+
+
+class PickBetter(BaseModel):
+    pairs: int
+    hit_pct: float
+    by_gap: list[GapRow]
+
+
+class ConfidenceRow(BaseModel):
+    stated: str                                 # "80-90%"
+    pairs: int
+    observed_pct: float
+
+
+class Confidence(BaseModel):
+    pairs: int
+    buckets: list[ConfidenceRow]
+    at_least_80_pairs: int
+    at_least_80_observed_pct: Optional[float]
+
+
+class DatedCount(BaseModel):
+    date: str
+    value: float
+
+
+class DecisionMetricsResponse(BaseModel):
+    dates: list[str]
+    headlines: list[Headline]
+    pick_better_routes: PickBetter
+    pick_better_markets: PickBetter
+    confidence: Confidence
+    top_markets_of: int
+    top_markets_mean_in_top: float
+    top_markets_per_date: list[DatedCount]
+    cost_of_a_pick_mean_pct_of_best: float
+    cost_of_a_pick_worst_pct_of_best: float
+    good_enough_markets: dict[str, float]       # months, within_10_pct, within_20_pct
+    good_enough_hotel: dict[str, float]
+    rules: str                                  # the fixed rules, in words
+
+
+# ---------------------------------------------------------------------
+# Evidence: the steps behind a scenario's number, per affected market
+# ---------------------------------------------------------------------
+
+class EvidenceItem(BaseModel):
+    label: str
+    value: str                                  # already formatted for the screen
+    source: Optional[Provenance] = None
+
+
+class EvidenceBar(BaseModel):
+    label: str
+    value: float
+    note: Optional[str] = None
+
+
+class EvidenceTable(BaseModel):
+    columns: list[str]
+    rows: list[list[str]]
+
+
+class EvidenceStep(BaseModel):
+    kind: Literal["chain", "reasons", "record", "doubt", "triggers", "precedents", "shows", "decision", "parts", "reveal"]
+    title: str
+    text: str                                   # one or two sentences in words
+    items: list[EvidenceItem] = []
+    bars: list[EvidenceBar] = []
+    table: Optional[EvidenceTable] = None
+
+
+class MarketEvidence(BaseModel):
+    nationality: str                            # hotel series, title case
+    region: Optional[str]
+    routes: list[str]                           # the changed routes feeding it
+    normal: float
+    low: float
+    high: float
+    steps: list[EvidenceStep]                   # chain, reasons, record, doubt, triggers, precedents
+
+
+class EvidenceResponse(BaseModel):
+    forecast_date: str
+    normal: float
+    low: float
+    high: float
+    verdict: Literal["visible", "within noise", "can't tell yet"]
+    scenario: list[EvidenceStep]                # shows, decision, parts, reveal
+    markets: list[MarketEvidence]
+    seconds: float

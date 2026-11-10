@@ -10,6 +10,7 @@ route setting asks for them (region estimate or their own rate), and then labell
     workspace.route_card(route)                  # one route's facts and history
     workspace.trust() / reveal() / why() / precedents() / plan() / money() / report()
 """
+import difflib
 import hashlib
 import json
 import time
@@ -18,7 +19,9 @@ import numpy as np
 import pandas as pd
 
 from Backend import paths  # noqa: F401  (puts src/ on sys.path)
-from Backend import ranges
+from Backend import decision_metrics as decision_metrics_module
+from Backend import chain, evidence, examples, guest_nights, measurements, ranges
+from stage2_flights import flight_train
 
 import config
 from Simulator import schedule, uncertainty
@@ -27,15 +30,15 @@ from Simulator.forecasting import Forecaster
 from stage1_load.load_flights import load_flights
 from stage1_load.load_hotels import load_test, load_train
 from stage4_link import flight_part, other_nationalities
-from stage4_link.regions import is_market, region_of
+from stage4_link.regions import REGION, canonical_name, is_market, nationality_of, region_of
 from stage4_link.route_events import load_route_events
 
-WEEKS_FOR_FACTS = 8            # route facts (days per week, seats) are read over the first 8 weeks of the window
 HISTORY_MONTHS = 21            # passengers per month shown on a route card
 PERIODS = ["day", "week", "month"]
 BREAKDOWNS = ["all", "nationality", "region"]
 TOTAL_PERIOD = "month"         # whole-window totals use the paths calibrated at the coarsest level
 SMALL = 0.5                    # a nationality whose extra guests stay below this over the window is "not affected"
+MAX_SEAT_MULTIPLE = 4          # the fill of added seats was measured on increases up to 4x a route's seats; beyond is a warning
 N_PRECEDENTS = 3
 DAY = pd.Timedelta(days=1)
 
@@ -97,7 +100,12 @@ class Workspace:
         self.baseline_report = self.forecaster.route_arrivals(period="window")
         self.rates = self.forecaster.flight_part_rates["table"]
         self.conversion = self.conversion_per_country()
-        self.route_table = self.build_route_table()
+        self.monthly_conversion = self.conversion_per_country_month()
+        self.route_table = self.build_route_table(self.window_start, self.window_end)
+        self.known_routes = {route.lower(): route for route in self.flights["route"].unique()}
+        self.known_countries = {country.lower(): country for country in self.flights["country"].unique()}
+        self.reveal_cache = {}
+        self.last_borrowed = []
 
         # the ranges: back-tests (cached) -> error libraries and calibration factors
         self.backtests = performance.run(self.forecaster, mode="full")
@@ -108,6 +116,16 @@ class Workspace:
         self.hotel_factors = self.forecaster.error_library["widen factors"].to_dict()
         self.rate_table = ranges.load_rate_table()
         self.route_events = load_route_events()
+        self.added_seat_fill = measurements.added_seat_fill(self.flights, self.date)     # data up to the forecast date only
+
+        # guest nights: the house rolled forward on the baseline arrivals (once), and the average stay table
+        self.known_hotels = self.hotels[self.hotels["date"] <= self.date]
+        self.hotel_series = set(self.known_hotels["series"].unique())
+        self.baseline_house = guest_nights.roll(self.forecaster.departure_model,
+                                                guest_nights.grid_with_forecast(self.known_hotels, self.baseline_arrivals),
+                                                self.window_start, self.window_end)
+        self.stay_table = guest_nights.average_stay(self.hotels, self.date)
+        self.stay_lookup, self.stay_overall = guest_nights.stay_lookup(self.stay_table)
         self.startup_seconds = time.time() - started
 
     # -----------------------------------------------------------------
@@ -120,24 +138,106 @@ class Workspace:
         conversion = report["own"] / report["P2P"].where(report["P2P"] > 0)
         return conversion.fillna(0.0).to_dict()
 
-    def build_route_table(self):
-        """One row per route flying in the window: facts over the first 8 weeks, guests per 100 seats, rank."""
-        rows = self.baseline_rows
-        facts_end = self.window_start + (7 * WEEKS_FOR_FACTS - 1) * DAY
-        early = rows[(rows["date"] <= facts_end) & (rows["seats"] > 0)]
-        table = early.groupby(["route", "country", "city", "airline"]).agg(
-            flying_days=("date", "size"), seats=("seats", "sum"), p2p=("p2p_hat", "sum"),
+    def conversion_per_country_month(self):
+        """{(country, month start): own guests per P2P passenger} from the baseline, so a route's guests over any
+        date range use the conversion of each month (season in)."""
+        monthly = self.forecaster.route_arrivals(period="month")
+        conversion = monthly["own"] / monthly["P2P"].where(monthly["P2P"] > 0)
+        keys = zip(monthly["country"], pd.to_datetime(monthly["period"]))
+        return dict(zip(keys, conversion.fillna(0.0)))
+
+    def route_guests_by_day(self, rows):
+        """Own-nationality guests per baseline row: P2P x the country's conversion in that month."""
+        months = rows["date"].dt.to_period("M").dt.start_time
+        conversion = [self.monthly_conversion.get((country, month), 0.0) for country, month in zip(rows["country"], months)]
+        return rows["p2p_hat"].to_numpy() * np.asarray(conversion)
+
+    def build_route_table(self, start, end):
+        """One row per route flying in the window: facts and guests per 100 seats over [start, end]; a route with no
+        flights in the range keeps its facts from the window and gets no number (note says why)."""
+        rows = self.baseline_rows[self.baseline_rows["seats"] > 0].copy()
+        rows["guests"] = self.route_guests_by_day(rows)
+        inside = rows[(rows["date"] >= start) & (rows["date"] <= end)]
+        weeks = max(((end - start).days + 1) / 7, 1e-9)
+        table = inside.groupby(["route", "country", "city", "airline"]).agg(
+            flying_days=("date", "size"), seats=("seats", "sum"), p2p=("p2p_hat", "sum"), guests=("guests", "sum"),
             seats_filled=("lf_hat", "mean"), stay_share=("share_hat", "mean")).reset_index()
-        table["days_per_week"] = table["flying_days"] / WEEKS_FOR_FACTS
+        table["days_per_week"] = table["flying_days"] / weeks
         table["seats_per_day"] = table["seats"] / table["flying_days"]
-        table["conversion"] = table["country"].map(self.conversion).fillna(0.0)
-        p2p_per_seat = table["p2p"] / table["seats"]
-        table["guests_per_100_seats"] = 100 * p2p_per_seat * table["conversion"]
+        table["conversion"] = table["guests"] / table["p2p"].where(table["p2p"] > 0)
+        table["conversion"] = table["conversion"].fillna(0.0)
+        table["guests_per_100_seats"] = 100 * table["guests"] / table["seats"]
+        table["note"] = None
+
+        # routes that fly in the window but not in this range: facts from the window, no number
+        all_routes = rows.groupby(["route", "country", "city", "airline"]).agg(
+            flying_days=("date", "size"), seats=("seats", "sum"), seats_filled=("lf_hat", "mean"), stay_share=("share_hat", "mean")).reset_index()
+        missing = all_routes[~all_routes["route"].isin(table["route"])].copy()
+        if len(missing):
+            window_weeks = len(self.days) / 7
+            missing["days_per_week"] = missing["flying_days"] / window_weeks
+            missing["seats_per_day"] = missing["seats"] / missing["flying_days"]
+            missing["p2p"] = 0.0
+            missing["guests"] = 0.0
+            missing["conversion"] = missing["country"].map(self.conversion).fillna(0.0)
+            missing["guests_per_100_seats"] = np.nan
+            missing["note"] = f"no flights between {start.date()} and {end.date()}; facts are for the whole window"
+            table = pd.concat([table, missing[table.columns]], ignore_index=True)
+
         table["region"] = table["country"].map(region_of)
         table["market"] = table["country"].map(is_market)
-        table = table.sort_values("guests_per_100_seats", ascending=False).reset_index(drop=True)
-        table["rank"] = range(1, len(table) + 1)
+        table = table.sort_values("guests_per_100_seats", ascending=False, na_position="last").reset_index(drop=True)
+        ranked = table["guests_per_100_seats"].notna()
+        table["rank"] = np.where(ranked, np.arange(1, len(table) + 1), np.nan)
         return table
+
+    # -----------------------------------------------------------------
+    # Names: the data's spelling, whatever case the client sent
+    # -----------------------------------------------------------------
+
+    def canonical_route(self, name, new_routes=None):
+        """The route name as the flight data spells it ('Country | City | Airline'), matched without case;
+        new_routes: {lower-case name: name} of routes a new_route edit creates in the same request."""
+        key = " | ".join(part.strip() for part in str(name).split("|")).lower()
+        if new_routes and key in new_routes:
+            return new_routes[key]
+        if key in self.known_routes:
+            return self.known_routes[key]
+        close = difflib.get_close_matches(key, list(self.known_routes), n=1, cutoff=0.8)
+        hint = f" (did you mean {self.known_routes[close[0]]!r}?)" if close else ""
+        raise ValueError(f"route {name!r} is not in the flight data{hint}")
+
+    def canonical_country(self, name):
+        """The country as the flight data spells it; a country new to the data keeps a tidy spelling of its own."""
+        key = str(name).strip().lower()
+        if key in self.known_countries:
+            return self.known_countries[key]
+        return str(name).strip().title()
+
+    def canonical_edits(self, edits):
+        """Edits and settings with route and country names in the data's spelling."""
+        fixed, new_routes = [], {}
+        for edit in edits:
+            edit = dict(edit)
+            if edit["type"] == "new_route":
+                edit["country"] = self.canonical_country(edit["country"])
+                edit["city"] = str(edit["city"]).strip()
+                edit["airline"] = str(edit["airline"]).strip()
+                name = self.edit_route(edit)
+                new_routes[name.lower()] = name
+            else:
+                edit["route"] = self.canonical_route(edit["route"], new_routes)
+            fixed.append(edit)
+        return fixed
+
+    def canonical_settings(self, settings, edits):
+        """Settings keyed by the data's route spelling; a setting on a new route takes the edit's spelling."""
+        new_routes = {self.edit_route(edit).lower(): self.edit_route(edit) for edit in edits if edit["type"] == "new_route"}
+        fixed = {}
+        for route, setting in settings.items():
+            key = " | ".join(part.strip() for part in str(route).split("|")).lower()
+            fixed[new_routes.get(key) or self.canonical_route(route)] = setting
+        return fixed
 
     def health(self):
         return {"status": "ok", "forecast_date": str(self.date.date()), "window_start": str(self.window_start.date()),
@@ -154,100 +254,192 @@ class Workspace:
     # Lists
     # -----------------------------------------------------------------
 
-    def routes(self):
+    def routes(self, start=None, end=None):
+        """Every route flying in the window, with guests per 100 seats over [start, end] (default: the window)."""
+        table = self.route_table
+        if start or end:
+            start = pd.Timestamp(start) if start else self.window_start
+            end = pd.Timestamp(end) if end else self.window_end
+            table = self.build_route_table(start, end)
         records = []
-        for _, row in self.route_table.iterrows():
+        for _, row in table.iterrows():
+            no_number = pd.isna(row["guests_per_100_seats"])
             records.append({"route": row["route"], "country": row["country"], "city": row["city"], "airline": row["airline"],
                             "region": row["region"], "market": bool(row["market"]),
                             "days_per_week": round(float(row["days_per_week"]), 2),
                             "seats_per_day": round(float(row["seats_per_day"])),
                             "seats_filled": round(float(row["seats_filled"]), 3),
                             "stay_share": round(float(row["stay_share"]), 3),
-                            "guests_per_100_seats": round(float(row["guests_per_100_seats"]), 1), "rank": int(row["rank"])})
+                            "guests_per_100_seats": None if no_number else round(float(row["guests_per_100_seats"]), 1),
+                            "rank": None if no_number else int(row["rank"]), "note": row["note"]})
         return records
 
-    def countries(self):
+    def route_schedule(self, route):
+        """The route's baseline schedule: seats and forecast P2P on each flying day of the window."""
+        route = self.canonical_route(route)
+        rows = self.baseline_rows[(self.baseline_rows["route"] == route) & (self.baseline_rows["seats"] > 0)].sort_values("date")
+        if rows.empty:
+            raise KeyError(route)
+        days = [{"date": str(date.date()), "seats": round(float(seats)), "p2p": round(float(p2p), 1)}
+                for date, seats, p2p in zip(rows["date"], rows["seats"], rows["p2p_hat"])]
+        return {"route": route, "days": days}
+
+    def schedules(self):
+        """Every route's baseline schedule at once (the calendar view)."""
+        return [self.route_schedule(route) for route in self.route_table["route"]]
+
+    def country_lookup(self, name):
+        """A country's canonical spelling, hotel nationality, region, and whether it has hotel data and flights."""
+        region = region_of(name)
+        if region is None:
+            raise KeyError(name)
+        country = self.canonical_country(name)
+        return {"country": country, "nationality": canonical_name(nationality_of(country)), "region": region,
+                "market": is_market(name), "has_flights": country.lower() in self.known_countries}
+
+    def countries(self, include_all=False):
+        """The 33 countries with flights (cities and airlines from the data); with include_all, every country of the
+        world table too (hotel markets without flights, and countries new to everything), with no cities or airlines."""
         flown = self.flights[self.flights["operational"] == 1]
         records = []
         for country, part in flown.groupby("country"):
-            records.append({"country": country, "region": region_of(country), "market": is_market(country),
+            records.append({"country": country, "region": region_of(country), "market": is_market(country), "has_flights": True,
                             "cities": sorted(part["city"].unique()), "airlines": sorted(part["airline"].unique())})
+        if include_all:
+            known = {record["country"].lower() for record in records}
+            for name, region in sorted(REGION.items()):
+                pretty = self.canonical_country(name)
+                if pretty.lower() in known or canonical_name(pretty) in {canonical_name(r["country"]) for r in records}:
+                    continue
+                records.append({"country": pretty, "region": region, "market": is_market(name), "has_flights": False, "cities": [], "airlines": []})
         return records
 
     # -----------------------------------------------------------------
     # Scenario
     # -----------------------------------------------------------------
 
-    def scenario(self, request):
-        started = time.time()
-        edits = [edit.model_dump() for edit in request.edits]
-        settings = {route: setting.model_dump() for route, setting in request.route_overrides.items()}
-        flight_overrides = self.flight_overrides(settings)
-        country_overrides, others_provenance = self.others_overrides(settings)
-
-        rows = self.forecaster.forecast_routes(edits=edits, route_overrides=flight_overrides or None)
+    def scenario_core(self, request, periods=PERIODS):
+        """Everything a scenario needs before it is summarised: the canonical edits and settings, the scenario's route
+        rows, the extra passengers per route, and per period the error paths and the extra guests (point and paths)."""
+        edits = self.canonical_edits([edit.model_dump() for edit in request.edits])
+        settings = self.canonical_settings({route: setting.model_dump() for route, setting in request.route_overrides.items()}, edits)
+        flight_overrides = self.flight_overrides(settings, edits)
+        country_overrides, others_provenance, conversion_provenance = self.country_overrides(settings)
+        if not 0 <= request.added_seat_fill <= 2 or not 0 <= request.new_route_factor <= 2:
+            raise ValueError("added_seat_fill and new_route_factor must be between 0 and 2")
+        rows = self.forecaster.forecast_routes(edits=edits, route_overrides=flight_overrides or None,
+                                               added_seat_fill=request.added_seat_fill, new_route_factor=request.new_route_factor)
         extra_routes = self.extra_passengers(rows)
-
-        # the error paths are calibrated per period (day / week / month), so one set of paths per period
         route_ratios, paths, point, not_tracked = {}, {}, None, 0.0
-        for period in PERIODS:
+        for period in periods:                   # the error paths are calibrated per period, so one set per period
             route_ratios[period] = self.route_ratios(extra_routes, period)
             point, paths[period], not_tracked = self.guest_paths(extra_routes, route_ratios[period], country_overrides)
+        return {"edits": edits, "settings": settings, "country_overrides": country_overrides, "rows": rows,
+                "extra_routes": extra_routes, "route_ratios": route_ratios, "point": point, "paths": paths,
+                "not_tracked": not_tracked, "others_provenance": others_provenance, "conversion_provenance": conversion_provenance}
+
+    def scenario(self, request):
+        started = time.time()
+        core = self.scenario_core(request)
+        edits, rows, extra_routes = core["edits"], core["rows"], core["extra_routes"]
+        route_ratios, point, paths, not_tracked = core["route_ratios"], core["point"], core["paths"], core["not_tracked"]
+        country_overrides, others_provenance, conversion_provenance = core["country_overrides"], core["others_provenance"], core["conversion_provenance"]
         affected = sorted(point.columns)
 
+        warnings = self.seat_warnings(rows)
         views = self.views(point, paths)
         total = self.window_total(point, paths[TOTAL_PERIOD])
         by_route = self.by_route(edits, extra_routes, route_ratios[TOTAL_PERIOD], country_overrides)
         verdict, visible_from = self.verdict(views)
 
-        provenance = {"extra guests": "measured", "extra passengers": "modelled", "others": others_provenance,
-                      "range": "measured"}
+        if conversion_provenance == "measured" and self.last_borrowed:
+            conversion_provenance = "assumed"                      # a borrowed (region median) rate is in the extra
+        provenance = {"extra guests": conversion_provenance, "extra passengers": "modelled", "others": others_provenance,
+                      "range": "measured",
+                      "added seat fill": "measured" if request.added_seat_fill == schedule.ADDED_SEAT_FILL else "planner",
+                      "cold start": "measured" if request.new_route_factor == 0.87 else "planner"}
         years = sorted({self.date.year, self.window_start.year, self.window_end.year})
         return {"forecast_date": str(self.date.date()), "window_start": str(self.window_start.date()),
                 "window_end": str(self.window_end.date()), "years": years,
                 "normal": round(total["forecast"]), "low": round(total["low"]), "high": round(total["high"]),
                 "coverage": ranges.COVERAGE, "verdict": verdict, "visible_from": visible_from, "views": views,
-                "by_route": by_route, "affected_nationalities": affected, "others_not_tracked": round(not_tracked),
+                "by_route": by_route, "affected_nationalities": affected, "warnings": warnings,
+                "others_not_tracked": round(not_tracked),
                 "provenance": provenance, "range_method": ranges.RANGE_METHOD,
                 "seconds": round(time.time() - started, 2),
                 "hash": hashlib.sha256(json.dumps(request.model_dump(), sort_keys=True).encode()).hexdigest()[:12]}
 
-    @staticmethod
-    def flight_overrides(settings):
-        """The planner's load factor / P2P share per route, in the form flight_train.apply_route_overrides takes."""
+    def seat_warnings(self, rows):
+        """One line per existing route whose scenario seats exceed MAX_SEAT_MULTIPLE x its baseline seats on some day:
+        the fill rule (0.93) was measured on increases up to 4x, beyond that it is extrapolation."""
+        baseline = self.baseline_rows.set_index(["route", "date"])["seats"]
+        scenario = rows.set_index(["route", "date"])["seats"]
+        both = pd.concat([baseline.rename("before"), scenario.rename("after")], axis=1, join="inner")
+        both = both[both["before"] > 0]
+        too_big = both[both["after"] > MAX_SEAT_MULTIPLE * both["before"]]
+        warnings = []
+        for route in sorted(set(too_big.index.get_level_values("route"))):
+            days = too_big.loc[route]
+            worst = float((days["after"] / days["before"]).max())
+            warnings.append(f"{route.split(' | ')[1]}: seats go up to {worst:.1f}x the route's schedule on {len(days)} days; the fill "
+                            f"of added seats was measured on increases up to {MAX_SEAT_MULTIPLE}x, beyond that it is extrapolation")
+        return warnings
+
+    def flight_overrides(self, settings, edits):
+        """The planner's load factor / P2P share per route, in the form flight_train.apply_route_overrides takes,
+        limited to the setting's start / end, else to the span of the route's edits."""
+        spans = {}
+        for edit in edits:
+            route = self.edit_route(edit)
+            first, last = spans.get(route, (edit["start"], edit["end"]))
+            spans[route] = (min(first, edit["start"]), max(last, edit["end"]))
         overrides = {}
         for route, setting in settings.items():
             override = {}
             for key in ["load_factor", "p2p_share"]:
                 if setting.get(key) is not None:
                     override[key] = setting[key]
-            if override:
-                overrides[route] = override
+            if not override:
+                continue
+            start, end = spans.get(route, (None, None))
+            override["start"] = setting.get("start") or start
+            override["end"] = setting.get("end") or end
+            overrides[route] = override
         return overrides
 
-    def others_overrides(self, settings):
+    def country_overrides(self, settings):
         """
-        {country: {"other_rate": rate}} for the routes whose setting counts other nationalities, and the provenance
-        word for the response. "region": the median measured conversion rate of the country's region (assumed).
-        "rate": the planner's number. A country with two routes set differently keeps the last one.
+        {country: {...}} for the modelling layer's per-country overrides, plus two provenance words:
+          other_rate   "region": the median measured conversion rate of the country's region (assumed);
+                       "rate": the planner's number (planner); others_mix with either
+          own_k        the planner's conversion_rate for the route's own nationality (planner)
+        A country with two routes set differently keeps the last one.
         """
         overrides = {}
-        provenance = "not estimated"
+        others_provenance, conversion_provenance = "not estimated", "measured"
         for route, setting in settings.items():
             country = route.split(" | ")[0]
+            override = overrides.setdefault(country, {})
+            if setting.get("conversion_rate") is not None:
+                override["own_k"] = float(setting["conversion_rate"])
+                conversion_provenance = "planner"
             choice = setting.get("others", "none")
-            if choice == "none":
-                continue
             if choice == "region":
-                overrides[country] = {"other_rate": self.region_rate(country)}
-                provenance = "assumed"
-            else:
+                override["other_rate"] = self.region_rate(country)
+                others_provenance = "assumed"
+            elif choice == "rate":
                 rate = setting.get("other_rate")
                 if rate is None:
                     raise ValueError(f"route {route!r}: others = 'rate' needs an other_rate (0-1 per non-own passenger)")
-                overrides[country] = {"other_rate": float(rate)}
-                provenance = "planner"
-        return overrides, provenance
+                override["other_rate"] = float(rate)
+                others_provenance = "planner"
+            if choice != "none" and setting.get("others_mix"):
+                override["others_mix"] = {canonical_name(name): float(share) for name, share in setting["others_mix"].items()}
+            if not override:
+                del overrides[country]
+        nationalities = set(self.hotels["series"].unique())
+        other_nationalities.check_overrides(overrides, set(self.known_countries.values()) | set(overrides), nationalities)
+        return overrides, others_provenance, conversion_provenance
 
     def region_rate(self, country):
         """The median measured conversion rate (k) of the hotel nationalities in the country's region (the Forecaster's
@@ -306,7 +498,7 @@ class Workspace:
             result[country] = np.where(total > 0, weighted / safe_total, 1.0)
         return result
 
-    def guest_paths(self, extra_routes, route_ratios, country_overrides):
+    def guest_paths(self, extra_routes, route_ratios, country_overrides, route_error=True, rate_doubt=True):
         """
         The extra hotel guests of a set of route changes: the normal case `point` [days x nationality] and its replayed
         `paths` [paths x days x nationality]; also the other-nationality guests the hotel data cannot list.
@@ -322,9 +514,20 @@ class Workspace:
         extra_country = extra_routes.T.groupby(country_of_route).sum().T
         ratios = self.country_ratios(extra_routes, route_ratios)
         rates = flight_part.rates_with_borrowed_countries(self.forecaster.flight_part_rates, extra_country.columns)
+        planner_k = {}
+        for country, override in country_overrides.items():
+            if "own_k" in override:
+                nationality = rates["table"].index[rates["table"]["country"] == country]
+                if len(nationality):
+                    table = rates["table"].copy()
+                    table.loc[nationality, "k"] = override["own_k"]
+                    rates = {**rates, "table": table}
+                    planner_k[nationality[0]] = True
 
         own = flight_part.flight_part(extra_country, rates, self.days)
         own = own.loc[:, own.abs().sum() > SMALL]
+        sources = rates["table"]["source"] if "source" in rates["table"].columns else pd.Series("measured", index=rates["table"].index)
+        self.last_borrowed = sorted(n for n in own.columns if str(sources.get(n, "measured")).startswith("region median"))
         others = other_nationalities.other_part(extra_country, rates, self.days, country_overrides)
         is_not_tracked = others["nationality"] == other_nationalities.NOT_TRACKED
         not_tracked = float(others.loc[is_not_tracked, "others"].sum())
@@ -334,8 +537,20 @@ class Workspace:
         point = pd.DataFrame(0.0, index=self.days, columns=units)
         paths = np.zeros((n_paths, len(self.days), len(units)))
         rng = np.random.default_rng(ranges.SEED)
-        rate_multipliers = ranges.rate_multipliers(self.rate_table, units, rng)
+        borrowed = {}
+        for nationality in units:
+            if nationality in self.last_borrowed:                      # a borrowed rate: the region's between-market spread
+                borrowed[nationality] = ranges.between_market_log_sd(rates["table"], rates["table"].at[nationality, "region"])
+        rate_multipliers = ranges.rate_multipliers(self.rate_table, units, rng, borrowed_log_sd=borrowed)
+        for nationality in planner_k:                                  # the planner's number carries no measured doubt
+            rate_multipliers[:, units.index(nationality)] = 1.0
         others_multipliers = ranges.others_multipliers(rng)
+        if not rate_doubt:                                             # the evidence tab splits the range by source
+            rate_multipliers[:] = 1.0
+            others_multipliers[:] = 1.0
+        if not route_error:
+            ratios = {country: np.ones_like(value) for country, value in ratios.items()}
+        self.last_rates = rates
 
         for nationality in own.columns:
             column = units.index(nationality)
@@ -438,7 +653,11 @@ class Workspace:
         """The window total per changed route (own + others as set), ranges from its own error paths."""
         labels = {}
         for edit in edits:
-            labels[self.edit_route(edit)] = self.edit_label(edit)
+            route = self.edit_route(edit)
+            if edit.get("label"):
+                labels[route] = edit["label"]
+            elif route not in labels:
+                labels[route] = self.edit_label(edit)
         result = []
         for route in extra_routes.columns:
             point, paths, _ = self.guest_paths(extra_routes[[route]], {route: route_ratios[route]}, country_overrides)
@@ -480,6 +699,377 @@ class Workspace:
         return city
 
     # -----------------------------------------------------------------
+    # Evidence: the steps behind the number, per affected market
+    # -----------------------------------------------------------------
+
+    def evidence(self, request):
+        """
+        The Evidence tab: for each affected nationality, the chain of numbers that produced its extra guests, the
+        model's reasons for the route's rate, the model's record on the route, where the number can be wrong, the
+        caveats this scenario triggered, and the closest real precedents; plus four scenario-level steps (does it
+        show, the decision, parts versus whole, the forecast against what happened). Every number carries its source.
+        """
+        started = time.time()
+        result = self.scenario(request)
+        edits = self.canonical_edits([edit.model_dump() for edit in request.edits])
+        settings = self.canonical_settings({route: s.model_dump() for route, s in request.route_overrides.items()}, edits)
+        flight_overrides = self.flight_overrides(settings, edits)
+        country_overrides, _, _ = self.country_overrides(settings)
+        rows = self.forecaster.forecast_routes(edits=edits, route_overrides=flight_overrides or None,
+                                               added_seat_fill=request.added_seat_fill, new_route_factor=request.new_route_factor)
+        extra_routes = self.extra_passengers(rows)
+        route_ratios = self.route_ratios(extra_routes, TOTAL_PERIOD)
+
+        # per route: the normal case per nationality and the path totals with every doubt, flight error only, rate only
+        per_route = {}
+        for route in extra_routes.columns:
+            one = extra_routes[[route]]
+            ratios = {route: route_ratios[route]}
+            point, paths, _ = self.guest_paths(one, ratios, country_overrides)
+            _, flight_only, _ = self.guest_paths(one, ratios, country_overrides, rate_doubt=False)
+            _, rate_only, _ = self.guest_paths(one, ratios, country_overrides, route_error=False)
+            per_route[route] = {"point": point, "paths": paths, "flight_only": flight_only, "rate_only": rate_only,
+                                "rates": self.last_rates, "rows": rows[rows["route"] == route]}
+
+        markets = []
+        for nationality in result["affected_nationalities"]:
+            routes = [route for route, data in per_route.items() if nationality in data["point"].columns and abs(data["point"][nationality].sum()) > SMALL]
+            if not routes:
+                continue
+            markets.append(self.market_evidence(nationality, routes, per_route, edits, settings, request, result))
+        scenario_steps = [self.shows_step(result), self.decision_step(per_route, result), self.parts_step(result), self.reveal_step(result)]
+        return {"forecast_date": result["forecast_date"], "normal": result["normal"], "low": result["low"], "high": result["high"],
+                "verdict": result["verdict"], "scenario": scenario_steps, "markets": markets, "seconds": round(time.time() - started, 2)}
+
+    def market_evidence(self, nationality, routes, per_route, edits, settings, request, result):
+        point_total = sum(float(per_route[r]["point"][nationality].sum()) for r in routes)
+        totals = np.zeros(ranges.N_PATHS)
+        for route in routes:
+            data = per_route[route]
+            totals += data["paths"][:, :, list(data["point"].columns).index(nationality)].sum(axis=1)
+        low, high = float(np.quantile(totals, 0.1)), float(np.quantile(totals, 0.9))
+        steps = [self.chain_step(nationality, routes, per_route, edits, settings, request),
+                 self.reasons_step(routes, edits),
+                 self.record_step(routes),
+                 self.doubt_step(nationality, routes, per_route),
+                 self.triggers_step(routes, edits, settings, request, result),
+                 self.precedents_step(routes, edits)]
+        return {"nationality": title_case(nationality), "region": performance.region_of_series(nationality), "routes": routes,
+                "normal": round(point_total), "low": round(low), "high": round(high), "steps": steps}
+
+    def chain_step(self, nationality, routes, per_route, edits, settings, request):
+        """Seats -> passengers -> guests for each route feeding the market, with the source of every number."""
+        items, lines = [], []
+        for route in routes:
+            data = per_route[route]
+            city = route.split(" | ")[1]
+            route_edits = [e for e in edits if self.edit_route(e) == route]
+            is_new = any(e["type"] == "new_route" for e in route_edits)
+            setting = settings.get(route, {})
+            changed_days = data["rows"][data["rows"]["route"] == route]
+            baseline = self.baseline_rows[self.baseline_rows["route"] == route].set_index("date")["seats"]
+            scenario_seats = changed_days.set_index("date")["seats"]
+            both = pd.concat([baseline.rename("before"), scenario_seats.rename("after")], axis=1).fillna(0.0)
+            moved = both[(both["after"] - both["before"]).abs() > 0.5]
+            extra_seats = float((moved["after"] - moved["before"]).mean()) if len(moved) else 0.0
+            on_days = changed_days[changed_days["date"].isin(moved.index)]
+            lf = float(on_days["lf_hat"].mean()) if len(on_days) else float("nan")
+            share = float(on_days["share_hat"].mean()) if len(on_days) else float("nan")
+            table = data["rates"]["table"]
+            k = float(table.at[nationality, "k"]) if nationality in table.index else float("nan")
+            lam = float(table.at[nationality, "lam"]) if nationality in table.index else float("nan")
+            source_k = str(table.at[nationality, "source"]) if "source" in table.columns and nationality in table.index else "measured"
+            region = table.at[nationality, "region"] if nationality in table.index else None
+            seasons = data["rates"]["seasons"]
+            season = float(seasons[region].reindex(pd.DatetimeIndex(moved.index).month).mean()) if region in seasons.columns and len(moved) else 1.0
+            guests = float(data["point"][nationality].sum())
+            k_source = "planner" if setting.get("conversion_rate") is not None else ("assumed" if source_k.startswith("region median") else "measured")
+            items += [
+                {"label": f"{city}: seats changed per flying day", "value": f"{extra_seats:+,.0f} on {len(moved)} days", "source": "planner"},
+                {"label": f"{city}: seats filled", "value": f"{lf:.0%}", "source": "planner" if setting.get("load_factor") is not None else "modelled"},
+                {"label": f"{city}: share staying in Abu Dhabi", "value": f"{share:.0%}", "source": "planner" if setting.get("p2p_share") is not None else "modelled"},
+                {"label": f"{city}: fill of the changed seats", "value": "cold-start forecast x 0.87" if is_new else (f"{request.added_seat_fill:.0%} of the route's rate" if extra_seats > 0 else "in proportion to the seats"),
+                 "source": "planner" if (request.added_seat_fill != 0.93 or request.new_route_factor != 0.87) else "measured"},
+                {"label": f"{city}: conversion rate ({title_case(nationality)})", "value": f"{k:.3f} check-ins per passenger", "source": k_source},
+                {"label": f"{city}: season x timing", "value": f"x{season:.2f}; {lam:.0%} check in the next day", "source": "measured"},
+                {"label": f"{city}: extra {title_case(nationality)} guests", "value": f"{guests:+,.0f} over the window", "source": k_source},
+            ]
+            lines.append(f"{city}: {extra_seats:+,.0f} seats a day x {lf:.0%} filled x {share:.0%} staying"
+                         + ("" if is_new else f" x {request.added_seat_fill:.0%} fill") + f" x {k:.3f} conversion x {season:.2f} season = {guests:+,.0f} guests")
+        return {"kind": "chain", "title": "How the number was built", "text": " · ".join(lines), "items": items}
+
+    def reasons_step(self, routes, edits):
+        """The model's reasons for each route's passengers per seat, against the same route a year earlier."""
+        bars, items, texts = [], [], []
+        for route in routes:
+            city = route.split(" | ")[1]
+            route_edits = [e for e in edits if self.edit_route(e) == route]
+            if any(e["type"] == "new_route" for e in route_edits):
+                texts.append(f"{city} is new: the model has no past to compare with, its rate is the cold-start forecast.")
+                continue
+            start = min(e["start"] for e in route_edits)
+            end = max(e["end"] for e in route_edits)
+            why = evidence.why_shapley(self.forecaster.flight_model, self.flights, route, start, end, self.date)
+            if why is None:
+                texts.append(f"{city}: no forecast a year earlier to compare with.")
+                continue
+            for group, part in sorted(why["parts"].items(), key=lambda kv: -abs(kv[1])):
+                bars.append({"label": f"{city}: {group}", "value": round(100 * part, 2), "note": "passengers per 100 seats"})
+            items.append({"label": f"{city}: passengers per 100 seats, from last year's inputs", "value": f"{100 * why['before']:.1f}", "source": "modelled"})
+            items.append({"label": f"{city}: ... from this year's inputs (the forecast)", "value": f"{100 * why['after']:.1f}", "source": "modelled"})
+            main = max(why["parts"].items(), key=lambda kv: abs(kv[1]))
+            direction = "up" if why["after"] > why["before"] else "down"
+            texts.append(f"{city}: the model's rate is {direction} from last year ({100 * why['before']:.1f} to {100 * why['after']:.1f} per 100 seats), "
+                         f"mostly because of {main[0]} ({100 * main[1]:+.1f}).")
+        return {"kind": "reasons", "title": "What the model relied on", "items": items, "bars": bars,
+                "text": " ".join(texts) + " These are the model's reasons (exact Shapley values over its input groups), not causes."}
+
+    def record_step(self, routes):
+        """The flight model's record on these routes at each back-test date, at month level, with the context a reader
+        needs: a single route up to seven months ahead is the hardest case, and the market-level errors next to it."""
+        scored = self.backtests["scored"]["flights"]
+        summary = self.backtests["summary"]
+        rows, texts = [], []
+        for route in routes:
+            city = route.split(" | ")[1]
+            record = evidence.route_record(scored, route)
+            if not record:
+                texts.append(f"{city}: no back-test record (new route); its range uses the typical route error.")
+                continue
+            for r in record:
+                rows.append([city, r["date"], f"{r['actual']:,}", f"{r['forecast']:,}", f"{r['bias_pct']:+.1f}%", f"{r['error_pct']:.1f}%"])
+            errors = [r["error_pct"] for r in record]
+            latest = record[-2:]
+            texts.append(f"{city}: {len(record)} forecasts up to seven months ahead, monthly error {min(errors):.0f}-{max(errors):.0f}% "
+                         f"(the two most recent: {', '.join(f"{r['error_pct']:.0f}%" for r in latest)}).")
+        context = []
+        for model_name, level, label in [("flights", "country x month", "all of a country's routes per month"),
+                                         ("flights", "all routes x month", "all routes per month"),
+                                         (performance.INTERNATIONAL, "all x month", "all international hotel arrivals per month"),
+                                         ("guests", "all x month", "hotel guests in house per month")]:
+            if (model_name, level) in summary.index:
+                row = summary.loc[(model_name, level)]
+                context.append(f"{label} {float(row['WMAPE mean']):.1f}%" + (f" (naive rule {float(row['baseline WMAPE']):.1f}%)" if not pd.isna(row["baseline WMAPE"]) else ""))
+        text = (" ".join(texts) + " A single route this far ahead is the hardest case: its mix of staying and connecting passengers "
+                "can shift within a year and the model catches up over one to two quarters. At the levels a planner reads: "
+                + "; ".join(context) + ". These route errors are what the range replays, and the reveal below shows how the range held.")
+        table = {"columns": ["route", "forecast made", "actual passengers", "forecast", "bias", "monthly error"], "rows": rows} if rows else None
+        return {"kind": "record", "title": "The model's record on this route", "text": text, "table": table}
+
+    def doubt_step(self, nationality, routes, per_route):
+        """The market's range split by its two sources of doubt."""
+        widths = {}
+        for key in ["paths", "flight_only", "rate_only"]:
+            totals = np.zeros(ranges.N_PATHS)
+            for route in routes:
+                data = per_route[route]
+                totals += data[key][:, :, list(data["point"].columns).index(nationality)].sum(axis=1)
+            widths[key] = float(np.quantile(totals, 0.9) - np.quantile(totals, 0.1)) / 2
+        parts = widths["flight_only"] + widths["rate_only"] or 1e-9
+        share_flight, share_rate = widths["flight_only"] / parts, widths["rate_only"] / parts
+        bars = [{"label": "flight model error on the route", "value": round(widths["flight_only"]), "note": f"{share_flight:.0%} of the doubt"},
+                {"label": "conversion rate's measured spread", "value": round(widths["rate_only"]), "note": f"{share_rate:.0%} of the doubt"},
+                {"label": "both together (the range shown)", "value": round(widths["paths"]), "note": "80% range half-width"}]
+        bigger = "the flight model's error on the route" if share_flight >= share_rate else "the conversion rate's measured spread"
+        return {"kind": "doubt", "title": "Where the number can be wrong", "bars": bars,
+                "text": f"Most of the doubt about {title_case(nationality)} comes from {bigger} ({max(share_flight, share_rate):.0%}). "
+                        "Not in the range: the fill rule's own spread and the hotel side (that sits in the noise band)."}
+
+    def triggers_step(self, routes, edits, settings, request, result):
+        """Only the caveats this scenario set off."""
+        items = []
+        for warning in result["warnings"]:
+            if any(warning.startswith(route.split(" | ")[1]) for route in routes):
+                items.append({"label": "seats beyond the measured range", "value": warning, "source": "assumed"})
+        for route in routes:
+            city = route.split(" | ")[1]
+            if any(e["type"] == "new_route" and self.edit_route(e) == route for e in edits):
+                items.append({"label": f"{city}: new route", "value": "cold-start forecast x 0.87 (183 real launches, range 0.5-1.6)", "source": "modelled"})
+            setting = settings.get(route, {})
+            for key, name in [("load_factor", "seats filled"), ("p2p_share", "share staying"), ("conversion_rate", "conversion rate"), ("other_rate", "others' rate")]:
+                if setting.get(key) is not None:
+                    items.append({"label": f"{city}: {name} set by the planner", "value": f"{setting[key]}", "source": "planner"})
+            if setting.get("others") == "region":
+                items.append({"label": f"{city}: other nationalities", "value": "region's median rate x the country's resident mix, +-100% doubt", "source": "assumed"})
+        for nationality in self.last_borrowed:
+            items.append({"label": f"{title_case(nationality)}: conversion rate borrowed", "value": "the region's median: a rough guess (held out, the median miss is 68%); the range carries that spread; the planner can set the rate", "source": "assumed"})
+        if request.added_seat_fill != 0.93:
+            items.append({"label": "fill of added seats", "value": f"{request.added_seat_fill:.0%} instead of the measured 93%", "source": "planner"})
+        if request.new_route_factor != 0.87:
+            items.append({"label": "cold-start factor", "value": f"{request.new_route_factor:.2f} instead of the measured 0.87", "source": "planner"})
+        text = "Nothing unusual: every number is measured or the model's forecast." if not items else f"{len(items)} caveat(s) apply to this market."
+        return {"kind": "triggers", "title": "Caveats this scenario triggered", "text": text, "items": items}
+
+    def precedents_step(self, routes, edits):
+        rows, texts = [], []
+        pooled = None
+        for route in routes:
+            route_edits = [e for e in edits if self.edit_route(e) == route]
+            if not route_edits:
+                continue
+            found = self.precedents(route_edits[0])
+            pooled = found
+            for p in found["precedents"]:
+                rows.append([self.edit_label(route_edits[0]), p["country"], p["date"], p["kind"], f"{p['passengers_per_day']:+.0f}", f"{p['arrivals_per_day']:+.0f} +- {p['standard_error']:.0f}", "yes" if p["agrees"] else "not clearly"])
+            agree = sum(p["agrees"] for p in found["precedents"])
+            texts.append(f"{self.edit_label(route_edits[0])}: {agree} of {len(found['precedents'])} closest real changes moved hotel arrivals the same way.")
+        text = " ".join(texts)
+        if pooled:
+            text += f" Across all 107 real route changes: {pooled['pooled_rate_per_100']} arrivals per 100 passengers ({pooled['pooled_low']}-{pooled['pooled_high']}). This is the causal evidence; the model's reasons above are not."
+        return {"kind": "precedents", "title": "What happened the last times", "text": text,
+                "table": {"columns": ["change", "country", "date", "kind", "passengers a day", "arrivals a day", "same way?"], "rows": rows} if rows else None}
+
+    def shows_step(self, result):
+        weekly = [v for v in result["views"] if v["period"] == "week" and v["breakdown"] == "nationality"]
+        bars, texts = [], []
+        for series in (weekly[0]["series"] if weekly else []):
+            active = [p for p in series["points"] if p["normal"] != 0]
+            if not active:
+                continue
+            extra = float(np.mean([p["normal"] for p in active]))
+            noise = float(np.median([p["noise"] for p in active]))
+            bars.append({"label": f"{series['label']}: extra per week", "value": round(extra), "note": f"normal ups and downs +-{noise:,.0f}"})
+            texts.append(f"{series['label']}: about {extra:+,.0f} a week against swings of +-{noise:,.0f}" + (" (would show)" if abs(extra) > noise else " (within the swings)"))
+        return {"kind": "shows", "title": "Would it show in the hotel numbers", "bars": bars,
+                "text": "; ".join(texts) + f". Verdict: {result['verdict']}. The swings are the hotel forecast's own calibrated 80% range for that market, i.e. how far its weekly arrivals normally land from the forecast for reasons that have nothing to do with this scenario."}
+
+    def decision_step(self, per_route, result):
+        labels = {row["route"]: row["label"] for row in result["by_route"]}
+        totals = {route: data["paths"].sum(axis=(1, 2)) for route, data in per_route.items()}
+        items, texts = [], []
+        for route, t in totals.items():
+            p = float((t > 0).mean())
+            items.append({"label": f"{labels.get(route, route)}: chance the extra is above zero", "value": f"{p:.0%}", "source": "modelled"})
+        routes = list(totals)
+        for a in range(len(routes)):
+            for b in range(a + 1, len(routes)):
+                p = float((totals[routes[a]] > totals[routes[b]]).mean())
+                winner, loser = (routes[a], routes[b]) if p >= 0.5 else (routes[b], routes[a])
+                texts.append(f"{labels.get(winner, winner)} brings more than {labels.get(loser, loser)} in {max(p, 1 - p):.0%} of the replayed paths")
+                items.append({"label": f"{labels.get(winner, winner)} beats {labels.get(loser, loser)}", "value": f"{max(p, 1 - p):.0%} of paths", "source": "modelled"})
+        text = ("; ".join(texts) + ". " if texts else "") + "A ranking is a weaker claim than an amount: shared doubts (season, a shared conversion rate) cancel in a comparison."
+        return {"kind": "decision", "title": "The decision, not the number", "text": text, "items": items}
+
+    def parts_step(self, result):
+        parts = sum(row["normal"] for row in result["by_route"])
+        items = [{"label": row["label"], "value": f"{row['normal']:+,.0f} ({row['low']:+,.0f} to {row['high']:+,.0f})", "source": "modelled"} for row in result["by_route"]]
+        items.append({"label": "scenario total", "value": f"{result['normal']:+,.0f} ({result['low']:+,.0f} to {result['high']:+,.0f})", "source": "modelled"})
+        return {"kind": "parts", "title": "Parts and the whole", "items": items,
+                "text": f"The normal cases add up ({parts:+,.0f}); the ranges do not, because routes of one country share the season and the conversion rate's doubt."}
+
+    def reveal_step(self, result):
+        items, texts = [], []
+        for nationality in result["affected_nationalities"]:
+            try:
+                r = self.reveal(nationality, "week")
+            except KeyError:
+                continue
+            if r["inside_pct"] is None:
+                continue
+            items.append({"label": f"{title_case(nationality)}: weeks inside the forecast's range", "value": f"{r['inside_pct']:.0f}% (error {r['error_pct']:.0f}% of the total)", "source": "measured"})
+            texts.append(f"{title_case(nationality)} {r['inside_pct']:.0f}% inside")
+        return {"kind": "reveal", "title": "The baseline against what actually happened", "items": items,
+                "text": f"Weekly hotel arrivals after {result['forecast_date']} for the affected markets, forecast vs published: " + ", ".join(texts) + ". The scenario's extra sits on this baseline."}
+
+    # -----------------------------------------------------------------
+    # Guest nights: the house rolled forward before and after
+    # -----------------------------------------------------------------
+
+    def guest_nights(self, request):
+        """
+        Extra guest nights of a scenario: the departure model rolled forward on baseline + extra arrivals minus the
+        baseline roll (Backend/guest_nights.py). Views as in the scenario (day / week / month x all / nationality /
+        region) of extra guests staying the night per period; ranges = the arrivals' month-level paths x the
+        nationality's average stay (an approximation, stated). A nationality new to the hotel data cannot be rolled
+        (no house to start from): its nights are its extra arrivals x the region's average stay.
+        """
+        started = time.time()
+        core = self.scenario_core(request, periods=[TOTAL_PERIOD])
+        point, paths = core["point"], core["paths"][TOTAL_PERIOD]
+        units = list(point.columns)
+        rollable = [u for u in units if u in self.hotel_series]
+        new_units = [u for u in units if u not in self.hotel_series]
+
+        delta = pd.DataFrame(0.0, index=self.days, columns=units)
+        if rollable:
+            arrivals = self.baseline_arrivals.copy()
+            wide = arrivals.pivot(index="date", columns="series", values="arrivals_hat").reindex(self.days)
+            same = arrivals.pivot(index="date", columns="series", values="same_day_hat").reindex(self.days)
+            for unit in rollable:
+                before = wide[unit].to_numpy()
+                after = before + point[unit].to_numpy()
+                ratio = np.where(before > 0, after / np.where(before > 0, before, 1.0), 1.0)
+                wide[unit] = after
+                same[unit] = same[unit].to_numpy() * ratio            # keep the series' same-day share
+            scenario_arrivals = pd.DataFrame({"series": np.repeat(wide.columns, len(wide)), "date": np.tile(wide.index, len(wide.columns)),
+                                              "arrivals_hat": wide.to_numpy().T.ravel(), "same_day_hat": same.to_numpy().T.ravel()})
+            house = guest_nights.roll(self.forecaster.departure_model,
+                                      guest_nights.grid_with_forecast(self.known_hotels, scenario_arrivals), self.window_start, self.window_end)
+            for unit in rollable:
+                delta[unit] = (house["overnight_guests"][unit] - self.baseline_house["overnight_guests"][unit]).reindex(self.days).fillna(0.0).to_numpy()
+
+        # the stay multiplier per unit and day (for the ranges, and for nationalities that cannot be rolled)
+        stay = np.zeros((len(self.days), len(units)))
+        months = pd.DatetimeIndex(self.days).month
+        for column, unit in enumerate(units):
+            region = performance.region_of_series(unit)
+            fallback = self.regional_stay(region)
+            for row, month in enumerate(months):
+                stay[row, column] = self.stay_lookup.get((unit, int(month)), self.stay_overall.get(unit, fallback))
+            if unit in new_units:
+                delta[unit] = point[unit].to_numpy() * stay[:, column]
+        night_paths = paths * stay[np.newaxis]
+
+        views = []
+        for period in PERIODS:
+            for breakdown in BREAKDOWNS:
+                group_of = self.group_of(units, breakdown)
+                series = []
+                if units:
+                    table = ranges.summarise(night_paths, delta, self.days, group_of, period)
+                    totals = ranges.totals(night_paths, delta, group_of).set_index("group")
+                    for group in totals.index:
+                        rows = table[table["group"] == group].sort_values("start")
+                        points = self.anchor(period)
+                        for _, r in rows.iterrows():
+                            points.append({"start": str(pd.Timestamp(r["start"]).date()), "label": period_label(r["start"], period),
+                                           "normal": round(float(r["forecast"]), 1), "low": round(float(r["low"]), 1), "high": round(float(r["high"]), 1), "noise": 0.0})
+                        series.append({"label": group, "normal": round(float(totals.at[group, "forecast"])), "low": round(float(totals.at[group, "low"])),
+                                       "high": round(float(totals.at[group, "high"])), "points": points})
+                elif breakdown == "all":
+                    series = [self.empty_series("all", period)]
+                views.append({"period": period, "breakdown": breakdown, "series": series})
+        total = ranges.totals(night_paths, delta, {u: "all" for u in units}).iloc[0].to_dict() if units else {"forecast": 0.0, "low": 0.0, "high": 0.0}
+        stays = [{"nationality": title_case(u), "nights_per_guest": round(float(np.nanmean(stay[:, c])), 2),
+                  "source": "measured" if u in self.hotel_series else "assumed"} for c, u in enumerate(units)]
+        return {"forecast_date": str(self.date.date()), "window_start": str(self.window_start.date()), "window_end": str(self.window_end.date()),
+                "normal": round(total["forecast"]), "low": round(total["low"]), "high": round(total["high"]),
+                "extra_guests": round(float(point.to_numpy().sum())) if units else 0, "views": views, "average_stay": stays,
+                "not_rolled": [title_case(u) for u in new_units],
+                "method": "Extra guest nights = the departure model rolled forward on baseline + extra arrivals, minus the baseline roll "
+                          "(same model, same days). Nights are counted inside the forecast window only. Range: the extra arrivals' 80% range "
+                          "x the nationality's average stay (nights per guest, measured on the two years before the forecast date); the stay "
+                          "model's own error (1.9% per month on known arrivals) is not added.",
+                "seconds": round(time.time() - started, 2)}
+
+    def regional_stay(self, region):
+        """The mean of the region's nationalities' average stays (for a nationality the hotel data does not have)."""
+        same = [nights for (series, _), nights in self.stay_lookup.items() if performance.region_of_series(series) == region and np.isfinite(nights)]
+        if same:
+            return float(np.mean(same))
+        return float(np.nanmean(list(self.stay_overall.values())))
+
+    def average_stay(self):
+        """Nights per guest by nationality and calendar month (Little's law on the published data)."""
+        rows = []
+        for _, r in self.stay_table.iterrows():
+            if pd.isna(r["nights"]):
+                continue
+            rows.append({"nationality": title_case(r["series"]), "month": int(r["month"]), "nights_per_guest": round(float(r["nights"]), 2),
+                         "arrivals_per_day": round(float(r["arrivals"]), 1)})
+        return {"end": str(self.date.date()), "years": guest_nights.STAY_YEARS, "rows": rows}
+
+    # -----------------------------------------------------------------
     # Rank and route card
     # -----------------------------------------------------------------
 
@@ -514,6 +1104,7 @@ class Workspace:
         return records
 
     def route_card(self, route):
+        route = self.canonical_route(route)
         facts = self.route_table[self.route_table["route"] == route]
         if facts.empty:
             raise KeyError(route)
@@ -563,8 +1154,191 @@ class Workspace:
         return {"rows": rows, "back_test_dates": [str(d.date()) for d in self.backtests["dates"]],
                 "not_scored_yet": list(self.backtests["not scored yet"])}
 
+    def evals(self):
+        """The Evals page: each challenge question with its test and numbers, the back-test table, ranges coverage,
+        lead effect, and the practical headlines."""
+        trust = self.trust()
+        practical = self.decision_metrics()
+        summary = self.backtests["summary"]
+        coverage = self.backtests["ranges coverage"]
+        lead = self.backtests["lead_effect"]
+        fill = self.added_seat_fill
+        did, elastic = fill["difference_in_differences"], fill["panel_elasticity"]
+        events = self.route_events
+        launch, exit_ = events["by kind"]["launch"], events["by kind"]["exit"]
+        central, low, high = events["measured"]
+        seasons = self.forecaster.flight_part_rates["seasons"]
+        season_span = ", ".join(f"{region} {seasons[region].min():.2f}-{seasons[region].max():.2f}" for region in seasons.columns)
+
+        def row(model, level):
+            return summary.loc[(model, level)] if (model, level) in summary.index else None
+        nat_month, reg_month, all_month = row(performance.INTERNATIONAL, "nationality x month"), row(performance.INTERNATIONAL, "region x month"), row(performance.INTERNATIONAL, "all x month")
+        guests_month = row("guests", "all x month")
+        flights_country = row("flights", "country x month")
+
+        def item(label, value, source=None):
+            return {"label": label, "value": value, "source": source}
+
+        ex = self.examples()
+        questions = [
+            {"question": "A new route opens from a country that did not fly to Abu Dhabi before",
+             "status": "tested",
+             "how": "The model forecasts a route it has never seen from its airline, city and schedule (x0.87, measured on real launches); a new country's conversion rate is its region's median.",
+             "numbers": [item("cold-start factor", f"x{flight_train.NEW_ROUTE_FACTOR}: on {183} real launches the model ran 15% high; the range over a launch's first 8 weeks is {flight_train.NEW_ROUTE_RANGE[0]}-{flight_train.NEW_ROUTE_RANGE[1]}", "measured"),
+                         item("six countries hidden from the model", "passengers: cold-start error 25.6% pooled; lookup rules 46-71%", "measured"),
+                         item("a new country's conversion rate", "the region's median, a rough guess: held out one market at a time it misses by 68% (no rule does better); the range carries that spread", "assumed"),
+                         item("hotel arrivals after real launches", f"{launch[0]:.1f} per 100 extra passengers ({launch[1]:.1f}-{launch[2]:.1f}; {events['launches']} launches)", "measured")],
+             "example": ex["launch"]},
+            {"question": "An airline runs fewer flights per week on a route",
+             "status": "tested",
+             "how": "A removed flying day loses its passengers in proportion to seats; what hotel arrivals did after real exits is measured.",
+             "numbers": [item("passengers per seat after a cut", "unchanged (ratio 1.01; routes cut to 0.5-0.8x, 72 route-months)", "measured"),
+                         item("hotel arrivals after real exits", f"{exit_[0]:.1f} per 100 lost passengers ({exit_[1]:.1f}-{exit_[2]:.1f}; {events['exits']} exits)", "measured"),
+                         item("all 107 route changes, pooled", f"{central:.1f} per 100 passengers ({low:.1f}-{high:.1f})", "measured")],
+             "example": ex["exit"]},
+            {"question": "Airlines add seats through larger aircraft or extra flights",
+             "status": "tested",
+             "how": "How extra seats really filled, with the market's own movement removed (two methods); the data cannot tell a bigger aircraft from an extra flight on the same day.",
+             "numbers": [item("fill of extra seats, difference in differences", f"{did['fill']:.2f} of the route's rate ({did['route_months']} route-months, up to {fill['end']})", "measured"),
+                         item("panel elasticity", f"{elastic['elasticity']:.3f} (se {elastic['se']:.3f}): fill {elastic['fill_at_increase']['10%']:.2f} at +10%, {elastic['fill_at_increase']['100%']:.2f} at +100%", "measured"),
+                         item("rule used", f"{schedule.ADDED_SEAT_FILL:.2f} (set from the whole file); warning above 4x a route's seats", "measured")],
+             "example": ex["seats"]},
+            {"question": "A higher or lower share of seats is filled",
+             "status": "partly",
+             "how": "Seats filled is forecast by the model or set by the planner; a filled seat is assumed to convert like any passenger of that country.",
+             "numbers": [item("passengers per route per month", f"error {row('flights', 'route x month')['WMAPE mean']:.1f}% (naive {row('flights', 'route x month')['baseline WMAPE']:.1f}%)", "measured"),
+                         item("conversion per passenger", "measured per nationality (weekday barcode), 80% range from two methods", "measured")],
+             "example": ex["route"]},
+            {"question": "The mix of source countries shifts with the seasons",
+             "status": "partly",
+             "how": "Conversion rates carry a measured season multiplier per region; the hotel forecast is scored per nationality per month, where it only ties the seasonal rule.",
+             "numbers": [item("hotel arrivals by nationality per month", f"error {nat_month['WMAPE mean']:.1f}% (seasonal naive {nat_month['baseline WMAPE']:.1f}%)", "measured"),
+                         item("all international per month", f"{all_month['WMAPE mean']:.1f}% (naive {all_month['baseline WMAPE']:.1f}%)", "measured"),
+                         item("season multipliers", "per region, 0.43-1.24 across the year", "measured")],
+             "example": ex["season"]},
+            {"question": "How many extra hotel nights would a new twice-weekly flight from a given country generate?",
+             "status": "partly",
+             "how": "Extra guests from the scenario; extra nights from the departure model rolled forward before and after. Tested on known arrivals, not testable on forecast arrivals.",
+             "numbers": [item("guests in house from known arrivals", f"error {guests_month['WMAPE mean']:.1f}% per month (benchmark {guests_month['baseline WMAPE']:.1f}%)", "measured"),
+                         item("extra guest nights", "the house rolled forward before and after; range = arrivals' range x average stay", "modelled")],
+             "example": ex["guests"]},
+            {"question": "How much would winter hotel occupancy suffer if an airline reduced its flights?",
+             "status": "partly",
+             "how": "Lost guests and guest nights for the winter dates, with a range and the market's normal ups and downs; occupancy needs room capacity, which the data lacks.",
+             "numbers": [item("lost guests", "scenario: passengers fall in proportion, conversion measured", "modelled"),
+                         item("would it show", "verdict against the market's calibrated 80% range", "measured")],
+             "example": ex["winter"]},
+            {"question": "Which countries bring in the most hotel guests per available seat?",
+             "status": "tested",
+             "how": "Measured conversion x forecast passengers per seat, per country and season; tested as a decision on held-out back-tests.",
+             "numbers": [item("top five markets", f"{practical['top_markets_mean_in_top']:.1f} of 5 really in the top five", "measured"),
+                         item("pick the better of two markets", f"{practical['pick_better_markets']['hit_pct']:.0f}% right", "measured"),
+                         item("cost of backing the pick", f"{practical['cost_of_a_pick_mean_pct_of_best']:.0f}% of the best market's guests per seat", "measured")],
+             "example": ex["top"]},
+        ]
+        coverage_rows = [{"level": level, "raw_inside_pct": round(float(r["raw inside %"]), 1), "widen_factor": round(float(r["widen factor"]), 2)}
+                         for level, r in coverage.iterrows() if not level.startswith("domestic")]
+        lead_rows = []
+        for (model, predictor), r in lead.iterrows():
+            if predictor == "model" and model != performance.DOMESTIC:
+                lead_rows.append({"model": model, "growth_per_30_days": round(float(r["growth per 30 days"]), 2),
+                                  "short_lead": round(float(r["short lead"]), 1), "long_lead": round(float(r["long lead"]), 1)})
+        return {"back_test_dates": trust["back_test_dates"], "questions": questions, "technical": trust["rows"],
+                "coverage": coverage_rows, "lead_effect": lead_rows, "practical": practical["headlines"],
+                "rules": practical["rules"] + " Technical errors are WMAPE: the total missed as a share of the total, per level, mean over the dates. "
+                         "Every forecast is compared with what was actually published: the hotel files for arrivals and guests, the flight file for passengers. "
+                         "At each back-test date every model and rate is refitted on data up to that date only. Three things are not strictly chronological, "
+                         "stated here rather than hidden: the range calibration is cross-validated across the dates (each date's range is built from the other "
+                         "dates' errors with its own target days blanked, so later dates lend errors to earlier ones; the live scenario uses past errors only); "
+                         "the size-class stretch factors and the cold-start factor (0.87, measured on real launches) were measured on the whole data, including "
+                         "months the back-tests score; the added-seat fill quoted above is measured on data up to the forecast date."}
+
+    def launch_stats(self):
+        """(launches seen by the back-tests, best monthly error, median monthly error), computed once."""
+        if not hasattr(self, "launch_stats_cache"):
+            self.launch_stats_cache = examples.launch_stats(self.backtests["scored"]["flights"], self.flights)
+        return self.launch_stats_cache
+
+    def chain(self, request):
+        """The conversion chain per changed route, monthly (Backend/chain.py)."""
+        started = time.time()
+        core = self.scenario_core(request, periods=[TOTAL_PERIOD])
+        point, paths = core["point"], core["paths"][TOTAL_PERIOD]
+        total = self.window_total(point, paths)
+        routes = []
+        for route in core["extra_routes"].columns:
+            one = chain.route_chain(self, route, core, request)
+            if one is not None:
+                routes.append(one)
+        legend = {"planner": "a number the planner typed", "modelled": "a model's forecast (with its 80% range)",
+                  "measured": "estimated from the data directly, no model (with how it was measured)",
+                  "assumed": "borrowed or stated, not measured for this case"}
+        return {"forecast_date": str(self.date.date()), "normal": round(total["forecast"]), "low": round(total["low"]), "high": round(total["high"]),
+                "routes": routes, "legend": legend, "seconds": round(time.time() - started, 2)}
+
+    def examples(self):
+        """One worked example per challenge question (Backend/examples.py), computed once."""
+        if not hasattr(self, "examples_cache"):
+            scored = self.backtests["scored"]
+            self.examples_cache = {
+                "launch": examples.launch_example(scored["flights"], self.flights),
+                "exit": examples.exit_example(self.route_events["table"]),
+                "winter": examples.exit_example(self.route_events["table"], winter=True),
+                "seats": examples.seat_increase_example(self.flights, self.date),
+                "route": examples.big_route_example(scored["flights"]),
+                "season": examples.season_example(scored[performance.INTERNATIONAL]),
+                "guests": examples.guests_example(scored["guests"]),
+                "top": examples.top_markets_example(scored["flights"], self.flights),
+            }
+        return self.examples_cache
+
+    def decision_metrics(self):
+        """The five practical accuracy numbers (Backend/decision_metrics.py) with one plain sentence each."""
+        m = decision_metrics_module.decision_metrics(self)
+        routes, markets, conf = m["pick_better_routes"], m["pick_better_markets"], m["confidence"]
+        clear = [row for row in routes["by_gap"] if row["gap"] == "over 50%"][0]
+        sure = conf["at_least_80"]
+        headlines = [
+            {"title": "Pick the better of two routes", "value": f"{routes['hit_pct']:.0f}%",
+             "sentence": f"Shown two routes, the forecast named the one that really carried more passengers per seat {routes['hit_pct']:.0f}% of the time "
+                         f"({routes['pairs']:,} pairs over {len(m['dates'])} past forecasts); {clear['hit_pct']:.0f}% when it said the gap was over 50%."},
+            {"title": "Pick the better of two markets", "value": f"{markets['hit_pct']:.0f}%",
+             "sentence": f"Shown two countries, it named the better one {markets['hit_pct']:.0f}% of the time ({markets['pairs']:,} pairs)."},
+            {"title": "When it says it is sure, is it?", "value": f"{sure['observed_pct']:.0f}%" if sure["observed_pct"] is not None else "n/a",
+             "sentence": f"Of the pairs it called at least 80% sure, {sure['observed_pct']:.0f}% went the way it said ({sure['pairs']:,} pairs). "
+                         "In the 60 to 90% band it is over-confident by 5 to 15 points: read those as 'leaning', not 'sure'."},
+            {"title": "The top five markets", "value": f"{m['top_markets']['mean_in_top']:.1f} of 5",
+             "sentence": f"Of the five countries it ranked best for the coming seven months, {m['top_markets']['mean_in_top']:.1f} were really in the top five, on average over {len(m['dates'])} forecasts."},
+            {"title": "The cost of backing its pick", "value": f"{m['cost_of_a_pick']['mean_pct_of_best']:.0f}% of the best",
+             "sentence": f"A planner who backed the forecast's best market got {m['cost_of_a_pick']['mean_pct_of_best']:.0f}% of what the actual best market delivered per seat "
+                         f"(worst forecast: {m['cost_of_a_pick']['worst_pct_of_best']:.0f}%)."},
+            {"title": "Right to within 20%", "value": f"{m['good_enough_markets']['within_20_pct']:.0f}% / {m['good_enough_hotel']['within_20_pct']:.0f}%",
+             "sentence": f"Month by month, a country's passengers were within 20% of the forecast {m['good_enough_markets']['within_20_pct']:.0f}% of the time "
+                         f"(within 10%: {m['good_enough_markets']['within_10_pct']:.0f}%); a nationality's hotel arrivals {m['good_enough_hotel']['within_20_pct']:.0f}% "
+                         f"(within 10%: {m['good_enough_hotel']['within_10_pct']:.0f}%)."},
+        ]
+        return {"dates": m["dates"], "headlines": headlines,
+                "pick_better_routes": routes, "pick_better_markets": markets,
+                "confidence": {"pairs": conf["pairs"], "buckets": conf["buckets"], "at_least_80_pairs": sure["pairs"], "at_least_80_observed_pct": sure["observed_pct"]},
+                "top_markets_of": m["top_markets"]["of"], "top_markets_mean_in_top": m["top_markets"]["mean_in_top"],
+                "top_markets_per_date": [{"date": t["date"], "value": t["in_top"]} for t in m["top_markets"]["per_date"]],
+                "cost_of_a_pick_mean_pct_of_best": m["cost_of_a_pick"]["mean_pct_of_best"],
+                "cost_of_a_pick_worst_pct_of_best": m["cost_of_a_pick"]["worst_pct_of_best"],
+                "good_enough_markets": m["good_enough_markets"], "good_enough_hotel": m["good_enough_hotel"],
+                "rules": f"Held out: each forecast is scored on months it never saw. A route or market counts only if it really carried at least "
+                         f"{decision_metrics_module.MIN_PASSENGERS} passengers a day; rates are passengers staying in Abu Dhabi per seat over the forecast's "
+                         "seven months; the confidence is the simulator's own replayed-path confidence, built from the other dates' errors. "
+                         "Thresholds were fixed before the results were seen."}
+
     def reveal(self, group="all", period="week"):
-        """What actually happened after the forecast date vs the baseline forecast and its calibrated range."""
+        """What actually happened after the forecast date vs the baseline forecast and its calibrated range.
+        Memoised per (group, period): the replay behind it takes a few seconds, the data never changes."""
+        key = (str(group).lower(), period)
+        if key not in self.reveal_cache:
+            self.reveal_cache[key] = self.reveal_uncached(group, period)
+        return self.reveal_cache[key]
+
+    def reveal_uncached(self, group, period):
         unit = "all" if group == "all" else "nationality"
         table = self.forecaster.arrival_ranges(unit=unit, period=period)
         label = "all" if group == "all" else group.upper()
@@ -609,6 +1383,9 @@ class Workspace:
         Each factor's share of the gap is its share of the log ratio; the flip test sets one factor to the other
         route's value and asks whether the order changes. No model explanation beyond this arithmetic.
         """
+        route = self.canonical_route(route)
+        if versus is not None:
+            versus = self.canonical_route(versus)
         table = self.route_table.set_index("route")
         if route not in table.index:
             raise KeyError(route)
@@ -632,24 +1409,48 @@ class Workspace:
             flips = (guests_per_100(swapped) - other_per_100) * (this_per_100 - other_per_100) < 0
             share = 100 * effect / gap if abs(gap) > 1e-9 else 0.0
             rows.append({"factor": name, "route_value": round(own_value, 3), "versus_value": round(other_value, 3),
-                         "effect_pct": round(float(share), 1), "flips": bool(flips)})
-        rows.sort(key=lambda row: -abs(row["effect_pct"]))
-        main = rows[0]
-        direction = "more" if gap > 0 else "fewer"
-        sentence = (f"{this_route['city']} brings {direction} hotel guests per 100 seats than {other_route['city']} "
-                    f"({this_per_100:.1f} vs {other_per_100:.1f}), mostly because of its {main['factor']} "
-                    f"({main['route_value']:.2f} vs {main['versus_value']:.2f}, {abs(main['effect_pct']):.0f}% of the gap)")
-        if main["flips"]:
-            sentence += f"; with {other_route['city']}'s {main['factor']} the order would flip."
-        else:
-            sentence += "."
+                         "effect": float(effect), "effect_pct": round(float(share), 1), "flips": bool(flips)})
+        total_pull = sum(abs(row["effect"]) for row in rows) or 1e-9
+        for row in rows:
+            row["share_pct"] = round(100 * abs(row["effect"]) / total_pull, 1)
+            row["direction"] = "for" if row["effect"] * gap >= 0 else "against"
+            del row["effect"]
+        rows.sort(key=lambda row: -row["share_pct"])
+        sentence = self.why_sentence(this_route["city"], other_route["city"], this_per_100, other_per_100, rows)
         return {"route": route, "versus": versus, "guests_per_100_seats": round(this_per_100, 1),
                 "versus_guests_per_100_seats": round(other_per_100, 1), "sentence": sentence, "factors": rows,
                 "provenance": {"seats filled": "modelled", "stay in Abu Dhabi": "modelled", "conversion rate": "measured"}}
 
+    @staticmethod
+    def why_sentence(city, other_city, per_100, other_per_100, rows):
+        """The factors in words: 'mostly' above half the pull, 'partly' above a fifth, the rest named as small or as
+        pulling the other way; no percentages."""
+        def weight(share):
+            if share >= 50:
+                return "mostly"
+            if share >= 20:
+                return "partly"
+            return "a little"
+        if abs(per_100 - other_per_100) < 0.05:
+            return f"{city} and {other_city} bring about the same hotel guests per 100 seats ({per_100:.1f} vs {other_per_100:.1f})."
+        direction = "more" if per_100 > other_per_100 else "fewer"
+        for_rows = [row for row in rows if row["direction"] == "for"]
+        against_rows = [row for row in rows if row["direction"] == "against" and row["share_pct"] >= 10]
+        reasons = ", ".join(f"{weight(row['share_pct'])} its {row['factor']} ({row['route_value']:.2f} vs {row['versus_value']:.2f})" for row in for_rows)
+        sentence = f"{city} brings {direction} hotel guests per 100 seats than {other_city} ({per_100:.1f} vs {other_per_100:.1f}): {reasons}"
+        if against_rows:
+            sentence += "; " + " and ".join(f"its {row['factor']} pulls the other way" for row in against_rows)
+        flips = [row for row in rows if row["flips"]]
+        if flips:
+            sentence += f". With {other_city}'s {flips[0]['factor']} the order would flip."
+        else:
+            sentence += "."
+        return sentence
+
     def precedents(self, edit):
         """The closest real route changes (stage4_link/route_events, 107 events): same region first, then nearest in
         season and size, same kind (launch for added seats and new routes, exit for a switch-off)."""
+        edit = self.canonical_edits([edit])[0]
         route = self.edit_route(edit)
         country = route.split(" | ")[0]
         region = region_of(country)
@@ -762,10 +1563,19 @@ class Workspace:
         result = self.scenario(request)
         lines = [f"# Scenario report (forecast date {result['forecast_date']}, window {result['window_start']} to {result['window_end']})", ""]
         lines.append("## Changes")
+        day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
         for edit in request.edits:
-            line = f"- {self.edit_label(edit.model_dump())}: {edit.type}, {edit.seats or 0:g} seats per day, {edit.start} to {edit.end}"
+            data = edit.model_dump()
+            label = edit.label or self.edit_label(self.canonical_edits([data])[0])
+            if edit.type == "remove":
+                what = "no flights"
+            elif edit.seats_change is not None:
+                what = f"{edit.seats_change:+g} seats a day"
+            else:
+                what = f"{edit.seats or 0:g} seats a day"
+            line = f"- {label}: {what}, {edit.start} to {edit.end}"
             if edit.weekdays:
-                line += f", weekdays {edit.weekdays}"
+                line += ", on " + ", ".join(day_names[day] for day in edit.weekdays)
             lines.append(line)
         for route, setting in request.route_overrides.items():
             chosen = [f"{key} = {value}" for key, value in setting.model_dump().items() if value not in (None, "none")]
