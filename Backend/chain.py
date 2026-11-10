@@ -225,15 +225,22 @@ def route_chain(workspace, route, core, request):
     seasons = rates["seasons"]
     season_months = [float(seasons[region].get(pd.Period(m, "M").month, 1.0)) if region in seasons.columns else 1.0 for m in months]
 
+    # the rate's 80% range, as the scenario's paths use it (a relative spread around the rate in use)
     if setting.get("conversion_rate") is not None:
         k_source, k_doubt = "planner", "set by the planner: no measured doubt attached"
+        k_low, k_high = k, k
     elif source_k.startswith("region median"):
         k_source = "assumed"
         k_doubt = f"borrowed from the region's measured markets: a rough guess, right to about a factor of two (held out, the region median misses by 68% in the median case); the planner can set it"
+        log_sd = ranges.between_market_log_sd(table, region)
+        k_low, k_high = k * np.exp(-ranges.Z80 * log_sd), k * np.exp(ranges.Z80 * log_sd)
     else:
         k_source = "measured"
         low, central, high = w.rate_table.loc[nationality, ["low", "central", "high"]] if nationality in w.rate_table.index else (np.nan, np.nan, np.nan)
-        k_doubt = f"measured from the weekday pattern of check-ins; its 80% range is {low:.2f}-{high:.2f} around {central:.2f} (two independent methods pooled)"
+        k_doubt = (f"measured from the weekday pattern of check-ins; 80% range from two independent methods pooled "
+                   f"(the pooled rate itself is {central:.2f}, {low:.2f}-{high:.2f})")
+        spread = ranges.Z80 * ranges.rate_relative_sd(w.rate_table, nationality)
+        k_low, k_high = max(0.0, k * (1 - spread)), k * (1 + spread)
 
     guests_months, guests_range = [], []
     if nationality in point.columns:
@@ -275,7 +282,8 @@ def route_chain(workspace, route, core, request):
          "months": [{"month": m, "value": round(v), "low": round(lo), "high": round(hi)} for m, v, (lo, hi) in zip(months, pax_months, pax_range)],
          "uncertainty": "80% range from the route's own past forecast errors, replayed and calibrated by route size", "drivers": []},
         {"key": "conversion", "title": f"Conversion rate ({str(nationality).title()})", "unit": "check-ins per passenger", "source": k_source,
-         "months": [{"month": m, "value": round(k, 3)} for m in months], "uncertainty": k_doubt, "drivers": []},
+         "months": [{"month": m, "value": round(k, 3), "low": round(float(k_low), 3), "high": round(float(k_high), 3)} for m in months],
+         "uncertainty": k_doubt, "drivers": []},
         {"key": "season", "title": "Season and timing", "unit": "multiplier", "source": "measured",
          "months": [{"month": m, "value": round(s, 2), "note": f"{lam:.0%} check in the day after landing"} for m, s in zip(months, season_months)],
          "uncertainty": "measured by season and region from the same weekday pattern (bootstrapped in the measurement); not propagated into the range", "drivers": []},
