@@ -40,7 +40,7 @@ export interface ScenarioRequest {
 export interface Point { start: string; label: string; normal: number; low: number; high: number; noise: number }
 export interface Series { label: string; normal: number; low: number; high: number; points: Point[] }
 export interface View { period: Period; breakdown: Breakdown; series: Series[] }
-export interface RouteTotal { route: string; label: string; normal: number; low: number; high: number }
+export interface RouteTotal { route: string; label: string; normal: number; low: number | null; high: number | null }
 
 export interface ScenarioResponse {
   forecast_date: string; window_start: string; window_end: string; years: number[];
@@ -50,7 +50,8 @@ export interface ScenarioResponse {
   views: View[];
   by_route: RouteTotal[];
   affected_nationalities: string[];
-  warnings: string[];                // e.g. a seat change beyond what the fill rule was measured on
+  warnings: string[];
+  confidence: string;                // one sentence: how far off to expect the real number, and why                // e.g. a seat change beyond what the fill rule was measured on
   others_not_tracked: number;
   provenance: Record<string, Provenance>;
   range_method: string;
@@ -68,10 +69,18 @@ export interface SchedulePoint { date: string; seats: number; p2p: number }
 export interface RouteSchedule { route: string; days: SchedulePoint[] }          // flying days only, forecast window
 export interface CountryLookup { country: string; nationality: string; region: string | null; market: boolean; has_flights: boolean }
 export interface MonthPoint { month: string; value: number }
+export interface RouteHistoryMonth { month: string; seats_per_day: number; seats_filled: number; stay_share: number | null; passengers: number }
+export interface RouteSeason { best_month: string | null; worst_month: string | null; factor: number | null }
+export interface RouteRecord { forecasts: number; error_pct: number | null; bias_pct: number | null; lean: string | null }
 export interface RouteCard {
   route: string; country: string; city: string; airline: string; region: string | null;
-  days_per_week: number; seats_per_day: number; seats_filled: number; stay_share: number;
-  guests_per_100_seats: number; rank: number; of_routes: number;
+  days_per_week: number; seats_per_day: number; seats_filled: number; stay_share: number; guests_per_100_seats: number;
+  rank: number; of_routes: number;
+  conversion: number | null; conversion_source: string;          // measured / assumed / not estimated
+  seats_filled_now: number | null; stay_share_now: number | null; // last 3 months of history
+  season: RouteSeason; record: RouteRecord;
+  verdicts: Record<string, string>;                              // schedule, seats_filled, stay_share, conversion, guests_per_100_seats, season, record
+  history: RouteHistoryMonth[];
   passengers_by_month: MonthPoint[]; guests_by_month: MonthPoint[]; trend_pct: number | null;
   provenance: Record<string, Provenance>;
 }
@@ -185,7 +194,7 @@ export interface MoneyResponse { guest_nights: number; room_nights: number; reve
 /* /api/chain: how the scenario's number was built, step by step, monthly, for each changed route (Evidence tab) */
 export type ChainSource = "planner" | "modelled" | "measured" | "assumed";
 export interface ChainMonth { month: string; value: number; low?: number | null; high?: number | null; note?: string | null }
-export interface ChainDriver { text: string; effect: number; effect_text: string }
-export interface ChainStep { key: string; title: string; unit: string; source: ChainSource; months: ChainMonth[]; uncertainty: string; drivers: ChainDriver[] }
+export interface ChainDriver { name: string; text: string; effect: number; points: number; effect_text: string }
+export interface ChainStep { key: string; title: string; unit: string; source: ChainSource; months: ChainMonth[]; uncertainty: string; drivers: ChainDriver[]; drivers_note?: string | null }
 export interface RouteChain { route: string; label: string; country: string; nationality: string; months: string[]; steps: ChainStep[] }
 export interface ChainResponse { forecast_date: string; normal: number; low: number; high: number; legend: Record<string, string>; routes: RouteChain[] }

@@ -20,7 +20,9 @@ ChainResponse
       source                                "planner" | "modelled" | "measured" | "assumed"
       months[]                              {month, value, low?, high?, note?}
       uncertainty                           one sentence
-      drivers[]                             {text, effect, effect_text}; up to 3, only on the two model steps
+      drivers[]                             {name, text, effect, points, effect_text}; up to 3, only on the two model steps;
+                                            effect = staying passengers a month (the unit of the passengers step), points = the rate
+      drivers_note                          on the two model steps when no driver is big enough: "inputs much as a year earlier"
 ```
 
 The steps, in order (keys): `seats` → `seats_filled` → `stay_share` → `fill` → `passengers` → `conversion` →
@@ -78,8 +80,8 @@ Monthly only: there is no daily or weekly view on this tab.
 ```ts
 export type ChainSource = "planner" | "modelled" | "measured" | "assumed";
 export interface ChainMonth { month: string; value: number; low?: number | null; high?: number | null; note?: string | null }
-export interface ChainDriver { text: string; effect: number; effect_text: string }
-export interface ChainStep { key: string; title: string; unit: string; source: ChainSource; months: ChainMonth[]; uncertainty: string; drivers: ChainDriver[] }
+export interface ChainDriver { name: string; text: string; effect: number; points: number; effect_text: string }
+export interface ChainStep { key: string; title: string; unit: string; source: ChainSource; months: ChainMonth[]; uncertainty: string; drivers: ChainDriver[]; drivers_note?: string | null }
 export interface RouteChain { route: string; label: string; country: string; nationality: string | null; months: string[]; steps: ChainStep[] }
 export interface ChainResponse { forecast_date: string; normal: number; low: number; high: number; routes: RouteChain[]; legend: Record<ChainSource, string>; seconds: number }
 ```

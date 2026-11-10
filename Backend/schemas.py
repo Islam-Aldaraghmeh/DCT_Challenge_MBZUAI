@@ -87,8 +87,8 @@ class RouteTotal(BaseModel):
     route: str
     label: str                                  # city, "(new route)" / "(switched off)" added
     normal: float
-    low: float
-    high: float
+    low: float | None = None                    # None: the route's flight error could not be replayed (see warnings)
+    high: float | None = None
 
 
 class ScenarioResponse(BaseModel):
@@ -106,6 +106,7 @@ class ScenarioResponse(BaseModel):
     by_route: list[RouteTotal]
     affected_nationalities: list[str]
     warnings: list[str] = []                    # e.g. a seat change beyond what the fill rule was measured on
+    confidence: str = ""                        # one sentence: how far off to expect the real number, and why
     others_not_tracked: float                   # other-nationality guests of nationalities the hotel data does not list
     provenance: dict[str, Provenance]
     range_method: str
@@ -157,6 +158,27 @@ class MonthPoint(BaseModel):
     value: float
 
 
+class RouteHistoryMonth(BaseModel):
+    month: str                                  # YYYY-MM
+    seats_per_day: float
+    seats_filled: float
+    stay_share: Optional[float]
+    passengers: float                           # P2P passengers that month
+
+
+class RouteSeason(BaseModel):
+    best_month: Optional[str]                   # "Dec"
+    worst_month: Optional[str]
+    factor: Optional[float]                     # best over worst, passengers per seat
+
+
+class RouteRecord(BaseModel):
+    forecasts: int                              # past forecasts that covered the route
+    error_pct: Optional[float]                  # mean monthly error on this route
+    bias_pct: Optional[float]
+    lean: Optional[str]                         # "leaning high" / "leaning low" / "no lean"
+
+
 class RouteCard(BaseModel):
     route: str
     country: str
@@ -170,6 +192,14 @@ class RouteCard(BaseModel):
     guests_per_100_seats: float
     rank: int
     of_routes: int
+    conversion: Optional[float]                 # check-ins per staying passenger, the route's own nationality
+    conversion_source: str                      # measured / assumed / not estimated
+    seats_filled_now: Optional[float]           # last 3 months of history (the verdict's number)
+    stay_share_now: Optional[float]
+    season: RouteSeason
+    record: RouteRecord
+    verdicts: dict[str, str]                    # schedule, seats_filled, stay_share, conversion, guests_per_100_seats, season, record
+    history: list[RouteHistoryMonth]            # last 12 months, measured
     passengers_by_month: list[MonthPoint]       # actual P2P passengers, last 21 months
     guests_by_month: list[MonthPoint]           # actual passengers x measured conversion, last 12 months
     trend_pct: Optional[float]                  # last 12 months vs the 12 before, passengers
@@ -358,9 +388,11 @@ class ChainMonth(BaseModel):
 
 
 class ChainDriver(BaseModel):
+    name: str                                   # short and specific: "Seats +35% vs last year", "Lately 83% full vs 42%"
     text: str                                   # what moved the forecast, in words, against the route a year earlier
-    effect: float                               # points of the rate (+ = pushed it up)
-    effect_text: str                            # "+2.1 points of seats filled"
+    effect: float                               # staying passengers a month this group added (+) or removed (-) from the change
+    points: float                               # the same in points of the rate (+ = pushed it up)
+    effect_text: str                            # "+210 staying passengers a month"
 
 
 class ChainStep(BaseModel):
@@ -371,6 +403,7 @@ class ChainStep(BaseModel):
     months: list[ChainMonth]
     uncertainty: str                            # one sentence: what the doubt is and how big
     drivers: list[ChainDriver] = []             # top three, model steps only
+    drivers_note: str | None = None             # model steps only: set when no driver is big enough to show
 
 
 class RouteChain(BaseModel):

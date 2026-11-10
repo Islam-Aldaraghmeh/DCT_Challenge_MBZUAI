@@ -21,6 +21,7 @@ export function TopBar({ page, onPage, onTitle }: { page: Page; onPage: (page: P
     <header className="topbar">
       <button className="brand" onClick={onTitle} title="Back to the title page">MBZUAI Analytics</button>
       <nav className="nav">
+        <button className={page === "study" ? "on" : ""} onClick={() => onPage("study")}>Study the market</button>
         <button className={page === "simulator" ? "on" : ""} onClick={() => onPage("simulator")}>Simulator</button>
         <button className={page === "optimizations" ? "on" : ""} onClick={() => onPage("optimizations")}>Optimizations</button>
         <button className={page === "evals" ? "on" : ""} onClick={() => onPage("evals")}>Evals</button>

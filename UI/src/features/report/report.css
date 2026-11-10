@@ -41,3 +41,4 @@
 .driver-rank { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; font-weight: 700; color: var(--bg); }
 .driver-rank.up { background: var(--good); } .driver-rank.down { background: var(--bad); }
 .driver-text { font-size: 19px; font-weight: 700; color: var(--ink); }
+.driver-effect { font-weight: 400; }

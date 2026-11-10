@@ -1,9 +1,9 @@
 """
 Backend - the pieces of evidence behind a scenario number that need a computation of their own:
 
-    why_shapley(...)      the model's reasons for a route's passengers per seat: exact Shapley values over five groups
-                          of its inputs (schedule, recent momentum, last year's level, calendar, other), against the
-                          same route's inputs a year earlier. 2^5 model predictions; seat-weighted over the edit's days.
+    why_shapley(...)      the model's reasons for a route's passengers per seat: exact Shapley values over three groups
+                          of its inputs (the route's record, schedule, calendar, other), against the
+                          same route's inputs a year earlier. 2^4 model predictions; seat-weighted over the edit's days.
                           Lifted from notebooks/main.ipynb (the poster's "why" bars).
     route_record(...)     how the flight model did on this route at each back-test date (bias and error)
 
@@ -20,8 +20,10 @@ from Backend import paths  # noqa: F401  (puts src/ on sys.path)
 from stage2_flights import flight_train
 
 WHY_GROUPS = {
-    "last year's level": ["yoy364", "yoy354", "naive_ratio"],
-    "recent momentum": ["r_last", "days_since_op", "r7", "r28", "r91", "lf28", "share28", "ops28", "wd8", "yoy_trend", "route_age"],
+    # recent weeks and last year are one group: they describe the same thing (the route's own record) and are
+    # correlated, so split in two they traded credit and flipped sign with the date window (seen 10 Nov, Bahrain)
+    "the route's record": ["r_last", "days_since_op", "r7", "r28", "r91", "lf28", "share28", "ops28", "wd8", "yoy_trend",
+                           "route_age", "yoy364", "yoy354", "naive_ratio"],
     "schedule (seats)": ["seats", "seat_rel", "ops_week", "business_share", "first_share"],
     "calendar & holidays": ["dow", "doy", "month", "d_eid_fitr", "d_eid_adha", "d_ramadan", "in_ramadan"],
 }

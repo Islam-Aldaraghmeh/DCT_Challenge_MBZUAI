@@ -10,9 +10,9 @@ Each step carries:
                   data, not a model), "assumed" (borrowed or a stated assumption)
     months        the value per month of the change (monthly only), with low / high for modelled steps
     uncertainty   one sentence saying what the doubt is and how big
-    drivers       for the two model forecasts (seats filled, share staying): the three inputs that moved the forecast
-                  most, as exact Shapley values over the model's input groups, written as what they mean for this
-                  route against its own values a year earlier (never the raw feature names or numbers)
+    drivers       for the two model forecasts (seats filled, share staying): the input groups that moved the forecast
+                  most, as exact Shapley values over the model's input groups (the route's record, schedule, calendar),
+                  in staying passengers a month, with a short specific name and a sentence (never raw feature names)
 
     steps = route_chain(workspace, route, core, request)      # one list of steps per changed route
 """
@@ -30,6 +30,9 @@ from stage2_flights import flight_train
 
 TOP_DRIVERS = 3
 TARGETS = {"seats filled": "lf_hat", "share staying": "share_hat"}
+MIN_DRIVER_PASSENGERS = 20     # a driver worth showing moves at least this many staying passengers a month ...
+MIN_DRIVER_POINTS = 1.0        # ... or at least one point of the rate (so a small edit still gets its reasons)
+NO_DRIVERS_NOTE = "inputs much as a year earlier"
 
 
 # ---------------------------------------------------------------------
@@ -51,6 +54,10 @@ def shapley_by_month(trained, flights, route, start, end, forecast_date):
     origin = pd.Timestamp(forecast_date) + pd.Timedelta(days=1)
     start, end = pd.Timestamp(start), pd.Timestamp(end)
 
+    flew_last_year = flights[(flights["route"] == route) & (flights["operational"] == 1)
+                             & (flights["date"] >= start - YEAR) & (flights["date"] <= end - YEAR)]
+    if flew_last_year.empty:
+        return None                                # no flights on these days a year earlier: nothing to compare with
     this = flight_train.forecast(trained, flights, [origin], end=end, routes=[route])
     last = flight_train.forecast(trained, flights, [origin - YEAR], end=end - YEAR, routes=[route])
     this = this[this["date"] >= start].set_index("h", drop=False)
@@ -98,44 +105,78 @@ def shapley_by_month(trained, flights, route, start, end, forecast_date):
     before = {target: by_month(value[frozenset()][target]) for target in TARGETS}
     after = {target: by_month(value[frozenset(players)][target]) for target in TARGETS}
     inputs = {}
-    for name in ["seats", "ops_week", "lf28", "share28", "yoy364", "route_age"]:
+    for name in ["seats", "ops_week", "lf28", "share28", "yoy364", "yoy_trend", "route_age", "in_ramadan"]:
         if name in this.columns:
             inputs[name] = {"this": by_month(this[name].to_numpy(float)), "last": by_month(last[name].to_numpy(float))}
     return {"months": month_list, "parts": parts, "before": before, "after": after, "inputs": inputs}
 
 
-def meaning(group, inputs, month_index):
-    """What an input group means for this route, conditioned on its own values now and a year earlier."""
+def meaning(group, inputs, month_index, target):
+    """What an input group means for this route and this rate, as (short name, sentence), conditioned on the route's
+    own values now and a year earlier. Never a feature name."""
     def val(name, which):
         return inputs.get(name, {}).get(which, [np.nan])[month_index]
     if group == "schedule (seats)":
-        return (f"the schedule itself: {val('seats', 'this'):.0f} seats a day on {val('ops_week', 'this'):.1f} flying days a week, "
-                f"against {val('seats', 'last'):.0f} seats and {val('ops_week', 'last'):.1f} days a year earlier")
-    if group == "recent momentum":
-        return (f"the route's last four weeks before the forecast: {val('lf28', 'this'):.0%} filled and {val('share28', 'this'):.0%} staying, "
-                f"against {val('lf28', 'last'):.0%} and {val('share28', 'last'):.0%} at the same point a year earlier")
-    if group == "last year's level":
-        return (f"what the route did on the same days last year: {val('yoy364', 'this'):.2f} passengers staying per seat, "
-                f"against {val('yoy364', 'last'):.2f} the year before")
+        seats_now, seats_then = val("seats", "this"), val("seats", "last")
+        days_now, days_then = val("ops_week", "this"), val("ops_week", "last")
+        if abs(days_now - days_then) >= 0.5:
+            name = f"Flying days {days_then:.0f} to {days_now:.0f} a week"
+        elif seats_then > 0:
+            name = f"Seats {100 * (seats_now / seats_then - 1):+.0f}% vs last year"
+        else:
+            name = "Schedule changed"
+        return name, (f"the schedule itself: {seats_now:.0f} seats a day on {days_now:.1f} flying days a week, "
+                      f"against {seats_then:.0f} seats and {days_then:.1f} days a year earlier")
+    if group == "the route's record":
+        trend = val("yoy_trend", "this")
+        if target == "seats filled":
+            now, then = val("lf28", "this"), val("lf28", "last")
+            name = f"Lately {now:.0%} full vs {then:.0%}"
+            what = f"{now:.0%} filled against {then:.0%}"
+        else:
+            now, then = val("share28", "this"), val("share28", "last")
+            name = f"Lately {now:.0%} staying vs {then:.0%}"
+            what = f"{now:.0%} staying in Abu Dhabi against {then:.0%}"
+        running = f", running at {trend:.1f} times its level of a year ago" if np.isfinite(trend) else ""
+        return name, f"the route's own record: {what} in the last four weeks before the forecast, a year apart{running}"
     if group == "calendar & holidays":
-        return "the calendar of these days (weekday mix, Ramadan and Eid timing) compared with a year earlier"
-    return f"the route's age and remaining inputs ({val('route_age', 'this'):.0f} days old, against {val('route_age', 'last'):.0f} a year earlier)"
+        now, then = val("in_ramadan", "this"), val("in_ramadan", "last")
+        if np.isfinite(now) and np.isfinite(then) and now > then + 0.1:
+            name = "Ramadan now in these months"
+        elif np.isfinite(now) and np.isfinite(then) and then > now + 0.1:
+            name = "Ramadan left these months"
+        else:
+            name = "Holidays 11 days earlier"
+        return name, "the calendar of these days (weekday mix, Ramadan and Eid timing) compared with a year earlier"
+    return "Other inputs", f"the route's age and remaining inputs ({val('route_age', 'this'):.0f} days old, against {val('route_age', 'last'):.0f} a year earlier)"
 
 
-def top_drivers(shap, target, unit_label):
-    """The three input groups that moved this rate most over the months shown, in words, with their effect in points."""
+def top_drivers(shap, target, unit_label, passengers_per_point):
+    """
+    The three input groups that moved this rate most over the months shown, in words. The effect is in staying
+    passengers a month: the group's points of the rate x the seats changed that month x the chain's other factors
+    (passengers_per_point: {month: staying passengers per point of this rate}). Points are kept as a second field.
+    Groups below MIN_DRIVER_PASSENGERS and MIN_DRIVER_POINTS are left out.
+    """
     if shap is None:
         return []
     months = shap["months"]
-    totals = {group: float(np.mean(values)) for group, values in shap["parts"][target].items()}
-    ranked = sorted(totals.items(), key=lambda kv: -abs(kv[1]))[:TOP_DRIVERS]
     drivers = []
-    for group, effect in ranked:
-        if abs(effect) < 1e-4:
+    for group, values in shap["parts"][target].items():
+        points = float(np.mean(values))
+        shown = [m for m in months if m in passengers_per_point]
+        if shown:
+            passengers = float(np.mean([values[months.index(m)] * passengers_per_point[m] for m in shown]))
+        else:
+            passengers = 0.0
+        if abs(passengers) < MIN_DRIVER_PASSENGERS and abs(100 * points) < MIN_DRIVER_POINTS:
             continue
-        drivers.append({"text": meaning(group, shap["inputs"], len(months) // 2),
-                        "effect": round(100 * effect, 1), "effect_text": f"{100 * effect:+.1f} points of {unit_label}"})
-    return drivers
+        name, text = meaning(group, shap["inputs"], len(months) // 2, target)
+        drivers.append({"name": name, "text": text,
+                        "effect": round(passengers), "points": round(100 * points, 1),
+                        "effect_text": f"{passengers:+,.0f} staying passengers a month"})
+    drivers.sort(key=lambda d: -abs(d["effect"]))
+    return drivers[:TOP_DRIVERS]
 
 
 # ---------------------------------------------------------------------
@@ -196,9 +237,11 @@ def route_chain(workspace, route, core, request):
     flying_days = [int(((pd.DatetimeIndex(w.days).to_period("M") == pd.Period(m, "M")) & changed).sum()) for m in months]
     seats_per_day = [month_values(seat_change, w.days, [m])[0] / d if d else 0.0 for m, d in zip(months, flying_days)]
     ratio_paths = core["route_ratios"]["month"][route]                                  # [paths x days]
+    no_range = route in core["no_range"]
+    borrowed_range = route in core["borrowed_range"]
     pax_paths = extra[np.newaxis, :] * ratio_paths
     pax_months = month_values(extra, w.days, months)
-    pax_range = month_range(pax_paths, w.days, months)
+    pax_range = [(None, None)] * len(months) if no_range else month_range(pax_paths, w.days, months)
 
     shap = None if is_new else shapley_by_month(w.forecaster.flight_model, w.flights, route, start, end, w.date)
     record = route_record(w.backtests["scored"]["flights"], route)
@@ -211,6 +254,19 @@ def route_chain(workspace, route, core, request):
         rate_doubt = f"a route the model has never seen: over {n} real launches its first months missed by {median:.0f}% in the median case (best {best:.1f}%)"
     lf_source = "planner" if setting.get("load_factor") is not None else "modelled"
     share_source = "planner" if setting.get("p2p_share") is not None else "modelled"
+
+    # staying passengers per point of each rate, per month: seats changed x the other rate x fill (points are /100)
+    changed_rows = rows[rows["date"].isin(pd.DatetimeIndex(w.days)[changed])]
+    lf_months = rate_by_month(changed_rows, "lf_hat", months)
+    share_months = rate_by_month(changed_rows, "share_hat", months)
+    seats_months = month_values(seat_change, w.days, months)
+    fill_factor = request.new_route_factor if is_new else request.added_seat_fill
+    per_point_lf = {m: s * sh * fill_factor for m, s, sh in zip(months, seats_months, share_months)}
+    per_point_share = {m: s * lf * fill_factor for m, s, lf in zip(months, seats_months, lf_months)}
+    lf_drivers = [] if lf_source == "planner" else top_drivers(shap, "seats filled", "seats filled", per_point_lf)
+    share_drivers = [] if share_source == "planner" else top_drivers(shap, "share staying", "share staying", per_point_share)
+    lf_note = NO_DRIVERS_NOTE if (lf_source != "planner" and shap is not None and not lf_drivers) else None
+    share_note = NO_DRIVERS_NOTE if (share_source != "planner" and shap is not None and not share_drivers) else None
 
     # guests: this route's own-nationality guests and paths
     point, paths, _ = w.guest_paths(extra_routes[[route]], {route: ratio_paths}, core["country_overrides"])
@@ -268,19 +324,24 @@ def route_chain(workspace, route, core, request):
          "months": [{"month": m, "value": round(v), "note": f"{d} flying days"} for m, v, d in zip(months, seats_per_day, flying_days)],
          "uncertainty": "the planner's own number", "drivers": []},
         {"key": "seats_filled", "title": "Seats filled", "unit": "share of seats", "source": lf_source,
-         "months": [{"month": m, "value": round(v, 3)} for m, v in zip(months, rate_by_month(rows[rows["date"].isin(pd.DatetimeIndex(w.days)[changed])], "lf_hat", months))],
+         "months": [{"month": m, "value": round(v, 3)} for m, v in zip(months, lf_months)],
          "uncertainty": "set by the planner" if lf_source == "planner" else rate_doubt,
-         "drivers": [] if lf_source == "planner" else top_drivers(shap, "seats filled", "seats filled")},
+         "drivers": lf_drivers, "drivers_note": lf_note},
         {"key": "stay_share", "title": "Share staying in Abu Dhabi", "unit": "share of passengers", "source": share_source,
-         "months": [{"month": m, "value": round(v, 3)} for m, v in zip(months, rate_by_month(rows[rows["date"].isin(pd.DatetimeIndex(w.days)[changed])], "share_hat", months))],
+         "months": [{"month": m, "value": round(v, 3)} for m, v in zip(months, share_months)],
          "uncertainty": "set by the planner" if share_source == "planner" else rate_doubt,
-         "drivers": [] if share_source == "planner" else top_drivers(shap, "share staying", "share staying")},
+         "drivers": share_drivers, "drivers_note": share_note},
         {"key": "fill", "title": fill_title, "unit": "share of the route's rate", "source": fill_source,
          "months": [{"month": m, "value": round(float(fill_value), 2)} for m in months],
          "uncertainty": fill_doubt, "drivers": []},
         {"key": "passengers", "title": "Extra passengers staying in Abu Dhabi", "unit": "passengers", "source": "modelled",
-         "months": [{"month": m, "value": round(v), "low": round(lo), "high": round(hi)} for m, v, (lo, hi) in zip(months, pax_months, pax_range)],
-         "uncertainty": "80% range from the route's own past forecast errors, replayed and calibrated by route size", "drivers": []},
+         "months": [{"month": m, "value": round(v), "low": None if lo is None else round(lo), "high": None if hi is None else round(hi)}
+                    for m, v, (lo, hi) in zip(months, pax_months, pax_range)],
+         "uncertainty": (f"no range: fewer than {ranges.MIN_OWN_DAYS} of this route's flying days fall inside any block of a past forecast, "
+                         "so its own error cannot be replayed" if no_range else
+                         "80% range borrowed from the typical route's past forecast errors: this route has no forecast record yet" if borrowed_range else
+                         "80% range from the route's own past forecast errors on its own flying days, replayed and calibrated by route size"),
+         "drivers": []},
         {"key": "conversion", "title": f"Conversion rate ({str(nationality).title()})", "unit": "check-ins per passenger", "source": k_source,
          "months": [{"month": m, "value": round(k, 3), "low": round(float(k_low), 3), "high": round(float(k_high), 3)} for m in months],
          "uncertainty": k_doubt, "drivers": []},
@@ -289,7 +350,8 @@ def route_chain(workspace, route, core, request):
          "uncertainty": "measured by season and region from the same weekday pattern (bootstrapped in the measurement); not propagated into the range", "drivers": []},
         {"key": "guests", "title": f"Extra hotel guests ({str(nationality).title()})", "unit": "guests", "source": k_source if k_source != "measured" else "modelled",
          "months": [{"month": m, "value": round(v), "low": round(lo), "high": round(hi)} for m, v, (lo, hi) in zip(months, guests_months, guests_range)],
-         "uncertainty": "80% range: the passengers' range times the conversion rate's own spread", "drivers": []},
+         "uncertainty": ("80% range from the conversion rate's spread only: the route's flight error could not be replayed" if no_range
+                         else "80% range: the passengers' range times the conversion rate's own spread"), "drivers": []},
     ]
 
     others = core["country_overrides"].get(country, {})

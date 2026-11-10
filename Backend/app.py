@@ -70,7 +70,7 @@ def countries(all: bool = False):
 def route_card(route: str = Query(..., description="country | city | airline")):
     try:
         return workspace().route_card(route)
-    except KeyError as error:
+    except (KeyError, ValueError) as error:
         raise not_found(error)
 
 

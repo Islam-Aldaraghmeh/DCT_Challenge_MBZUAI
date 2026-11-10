@@ -89,6 +89,8 @@ const DRIVERS: [RegExp, string][] = [
   [/^the calendar of these days/i, "Calendar"],
   [/^the route's age/i, "Route age"],
 ];
+/** The driver's size in the unit of the next step: staying passengers a month, signed. */
+const driverEffect = (passengers: number) => `${passengers >= 0 ? "+" : "\u2212"}${Math.abs(Math.round(passengers)).toLocaleString()} passengers a month`;
 const driverName = (text: string) => DRIVERS.find(([pattern]) => pattern.test(text))?.[1]
   ?? (text.split(":")[0].replace(/\([^)]*\)|[\d.,%]+/g, "").trim().replace(/^./, (c) => c.toUpperCase()));
 
@@ -106,11 +108,12 @@ function StepCard({ step }: { step: ChainStep }) {
           {[...step.drivers].sort((a, b) => Math.abs(b.effect) - Math.abs(a.effect)).map((driver, index) => (
             <li key={driver.text}>
               <span className={`driver-rank ${driver.effect >= 0 ? "up" : "down"}`} title={driver.effect >= 0 ? "pushed it up" : "pushed it down"}>{index + 1}</span>
-              <span className="driver-text">{driverName(driver.text)}</span>
+              <span className="driver-text" title={driver.text}>{driver.name || driverName(driver.text)} <span className="driver-effect">{driverEffect(driver.effect)}</span></span>
             </li>
           ))}
         </ul>
       )}
+      {step.drivers.length === 0 && step.drivers_note && <p className="driver-text">{step.drivers_note}</p>}
     </article>
   );
 }

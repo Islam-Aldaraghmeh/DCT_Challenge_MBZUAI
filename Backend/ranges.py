@@ -47,6 +47,11 @@ OTHERS_RELATIVE_SD = 1.0       # reference research E9: 9.6 per 100 non-own pass
 N_PATHS = uncertainty.N_PATHS
 SEED = 0
 SIZE_BINS = [0, 10, 30, 60, 120, np.inf]   # route size classes (P2P passengers a day) for the calibration factor
+MIN_OWN_DAYS = 8               # a back-test date lends a 28-day block to a route only with at least this many of the route's
+                               # OWN flying-day errors inside it (a twice-a-week route has 8); shorter tail blocks need
+                               # proportionally fewer. Decided 10 Nov: a route replays its own record, never another route's.
+MIN_LENDERS = 2                # a block needs at least two lending dates: one date alone gives every path the same
+                               # error, i.e. a range of zero width that no calibration factor can open
 RANGE_METHOD = ("80% range: the flight model's past errors on routes of this size (7 back-test dates, calibrated to "
                 "80% coverage) x the conversion rate's measured 80% range. Normal ups and downs: the hotel forecast's "
                 "calibrated 80% range for the affected markets.")
@@ -72,7 +77,7 @@ def flight_widen_factors(backtests):
     """
     scored = backtests["scored"]["flights"]
     dates = backtests["dates"]
-    name = f"evaluation/flight_ranges_hits_{dates[0].date()}_to_{dates[-1].date()}_{len(dates)}dates"
+    name = f"evaluation/flight_ranges_hits_{dates[0].date()}_to_{dates[-1].date()}_{len(dates)}dates_own{MIN_OWN_DAYS}_lenders{MIN_LENDERS}"
     hits = cache.cached(name, lambda: flight_coverage_hits(scored))
     hits = hits.copy()
     hits["size"] = size_class(hits["forecast"] / hits["days"])
@@ -101,8 +106,8 @@ def flight_coverage_hits(scored):
     """
     The held-out check behind the calibration, route by route: each back-test date's forecast gets ranges from the
     other dates' errors (its own target days blanked, as in uncertainty.coverage_check) built exactly as the scenario
-    builds them (ratio_paths: a route a date did not have takes that day's typical route error). One row per
-    (level, date, route, period) with the range, the actual and the widening needed to hold it.
+    builds them (ratio_paths: a route replays its own record only; a route no date can lend to has no row). One row
+    per (level, date, route, period) with the range, the actual and the widening needed to hold it.
     """
     ratios = uncertainty.error_ratios(scored, "route")
     hits = []
@@ -124,7 +129,7 @@ def flight_coverage_hits(scored):
         group_of = {route: route for route in routes}
         for period in metrics.PERIODS:
             table = uncertainty.summarise(paths, forecast_wide, dates, group_of, period, COVERAGE, keep, actual_wide)
-            table = table[table["forecast"] > 0].rename(columns={period: "period"})
+            table = table[(table["forecast"] > 0) & table["low"].notna()].rename(columns={period: "period"})
             hits.append(table.assign(level=f"route x {period}", forecast_date=forecast_date))
         print(f"flight ranges checked at {forecast_date.date()}", flush=True)
     hits = pd.concat(hits, ignore_index=True)
@@ -139,23 +144,46 @@ def flight_coverage_hits(scored):
 
 
 def with_typical_errors(library, units):
-    """Copies of the error tables with every unit in `units`: a cell the table does not have (a route or nationality
-    the back-test did not have that day) gets the median ratio of the units it does have on that day. Days the
-    table has nothing for stay empty (they cannot lend a block)."""
+    """
+    Copies of the error tables with every unit in `units` as a column. A unit with no record at all (no usable cell
+    in any table: a new route, or one that started after the last back-test could score it) gets the day's median
+    ratio across the routes the table does have. A unit the tables know keeps only its own cells: a day it did not fly stays empty.
+    """
+    known = set()                                  # units with at least one usable error cell somewhere
+    for table in library.values():
+        known.update(table.columns[table.notna().any(axis=0).to_numpy()])
+    new_units = [unit for unit in units if unit not in known]
     completed = {}
     for date, table in library.items():
+        typical = table.median(axis=1)                 # over the full table, before any column is dropped
         table = table.reindex(columns=list(units))
-        typical = table.median(axis=1)
-        for unit in units:
-            table[unit] = table[unit].fillna(typical)
+        for unit in new_units:
+            table[unit] = typical
         completed[date] = table
     return completed
 
 
+def without_record(library, units):
+    """The units with no usable error cell in any table: their range is borrowed (the typical route error)."""
+    known = set()
+    for table in library.values():
+        known.update(table.columns[table.notna().any(axis=0).to_numpy()])
+    return [unit for unit in units if unit not in known]
+
+
+def own_days_needed(block_length):
+    """How many own flying-day errors a block of this length needs before a date may lend it (MIN_OWN_DAYS for a full block)."""
+    return max(2, int(np.ceil(MIN_OWN_DAYS * block_length / uncertainty.BLOCK_DAYS)))
+
+
 def ratio_paths(days_ahead, units, library, factors=None, n_paths=N_PATHS, seed=SEED):
     """
-    [n_paths x days ahead x units] error multipliers: the forecast window is cut into blocks (uncertainty.BLOCK_DAYS)
-    and each block of each path takes the whole pattern of one back-test date. A block no date can lend keeps 1.
+    [n_paths x days ahead x units] error multipliers. The forecast window is cut into blocks (uncertainty.BLOCK_DAYS)
+    and, unit by unit, each block of each path takes the pattern of one back-test date that has at least
+    own_days_needed() of that unit's own errors in the block; the block's other days (days the unit did not fly in
+    that back-test) take the unit's own median error of the block. Units are drawn independently of each other.
+    A block fewer than MIN_LENDERS dates can lend keeps 1 (the point: no error replayed there). A unit with no
+    lent block at all comes back NaN on every day: it has no range, and the caller says so.
     factors: one calibration factor per unit; the replayed error is stretched around the middle error of the
     lending dates (the coverage check measured the widening around the median, so the stretch is around it too:
     a route's bias is kept, not doubled): middle + factor x (ratio - middle), never below 0. None: raw.
@@ -166,28 +194,35 @@ def ratio_paths(days_ahead, units, library, factors=None, n_paths=N_PATHS, seed=
     library = with_typical_errors(library, units)
     paths = np.ones((n_paths, len(days_ahead), len(units)))
     middle = np.ones((len(days_ahead), len(units)))
+    lent = np.zeros(len(units), dtype=bool)
     rng = np.random.default_rng(seed)
     for start in range(0, len(days_ahead), uncertainty.BLOCK_DAYS):
         rows = slice(start, start + uncertainty.BLOCK_DAYS)
         block_days = days_ahead[rows]
-
-        candidates = []
-        for table in library.values():
-            block = table.reindex(index=block_days, columns=list(units))
-            if block.notna().to_numpy().mean() >= uncertainty.MIN_BLOCK_COVERAGE:
-                candidates.append(block.fillna(1.0).to_numpy())
-        if not candidates:
-            continue
-
-        choice = rng.integers(0, len(candidates), size=n_paths)
-        for number, block in enumerate(candidates):
-            chosen = choice == number
-            paths[chosen, rows, :] = block
-        middle[rows, :] = np.median(np.stack(candidates), axis=0)
+        needed = own_days_needed(len(block_days))
+        for number, unit in enumerate(units):
+            candidates = []
+            for table in library.values():
+                column = table[unit].reindex(block_days)
+                if column.notna().sum() >= needed:
+                    candidates.append(column.fillna(column.median()).to_numpy())
+            if len(candidates) < MIN_LENDERS:
+                continue
+            lent[number] = True
+            stack = np.stack(candidates)                                   # [dates x block days]
+            choice = rng.integers(0, len(candidates), size=n_paths)
+            paths[:, rows, number] = stack[choice]
+            middle[rows, number] = np.median(stack, axis=0)
     if factors is not None:
         stretch = np.asarray(factors, float)[np.newaxis, np.newaxis, :]
         paths = (middle[np.newaxis] + stretch * (paths - middle[np.newaxis])).clip(min=0)
+    paths[:, :, ~lent] = np.nan
     return paths
+
+
+def unlent_units(paths):
+    """Positions of the units ratio_paths could not lend to (NaN everywhere)."""
+    return [number for number in range(paths.shape[2]) if np.isnan(paths[:, :, number]).all()]
 
 
 # ---------------------------------------------------------------------
