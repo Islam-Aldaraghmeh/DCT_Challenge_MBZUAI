@@ -129,8 +129,11 @@ export interface QuestionEval {
 }
 export interface CoverageRow { level: string; raw_inside_pct: number; widen_factor: number }
 export interface LeadRow { model: string; growth_per_30_days: number; short_lead: number; long_lead: number }
+export interface StressNumber { value: string; label: string }
+export interface StressPair { ours: StressNumber; baseline: StressNumber }
+export interface StressCard { key: string; question: string; pairs: StressPair[]; example?: Example | null }
 export interface EvalsResponse {
-  back_test_dates: string[]; questions: QuestionEval[]; technical: TrustRow[]; coverage: CoverageRow[]; lead_effect: LeadRow[];
+  back_test_dates: string[]; questions: QuestionEval[]; stress: StressCard[]; technical: TrustRow[]; coverage: CoverageRow[]; lead_effect: LeadRow[];
   practical: Headline[]; rules: string;
 }
 

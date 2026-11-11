@@ -532,9 +532,28 @@ class LeadRow(BaseModel):
     long_lead: float
 
 
+class StressNumber(BaseModel):
+    value: str                                  # "14.4%"
+    label: str                                  # what it is, in a few words
+
+
+class StressPair(BaseModel):
+    ours: StressNumber
+    baseline: StressNumber
+
+
+class StressCard(BaseModel):
+    """One of the four stress tests: the challenge's question, our number(s) and a simple baseline on the same back-tests."""
+    key: str
+    question: str
+    pairs: list[StressPair]                     # one or two (the market card shows the pairwise pick and the top five)
+    example: Optional[Example] = None
+
+
 class EvalsResponse(BaseModel):
     back_test_dates: list[str]
     questions: list[QuestionEval]
+    stress: list[StressCard]                    # the four cards the Evals page shows
     technical: list["TrustRow"]
     coverage: list[CoverageRow]
     lead_effect: list[LeadRow]

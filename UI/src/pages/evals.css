@@ -26,3 +26,15 @@
 .ex-sentence { font-size: 17px; line-height: 1.45; }
 .ex-chart { width: 100%; height: auto; display: block; }
 .ex-note { font-size: 13px; }
+
+/* the four stress tests: question, our number, the baseline's number, nothing else */
+.stress-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+@media (max-width: 900px) { .stress-grid { grid-template-columns: 1fr; } }
+.stress-card { border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px; display: flex; flex-direction: column; gap: 16px; background: var(--bg); box-shadow: var(--shadow); }
+.stress-card h3 { font-size: 22px; line-height: 1.3; }
+.stress-numbers { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: end; }
+.stress-ours, .stress-base { display: flex; flex-direction: column; gap: 4px; }
+.stress-ours b { font-size: 48px; line-height: 1; color: var(--good); }
+.stress-base b { font-size: 34px; line-height: 1; color: var(--bad); }
+.stress-ours span, .stress-base span { font-size: 15px; color: var(--grey); }
+.stress-card .btn { align-self: flex-start; }

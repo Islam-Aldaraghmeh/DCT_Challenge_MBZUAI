@@ -20,7 +20,7 @@ import pandas as pd
 
 from Backend import paths  # noqa: F401  (puts src/ on sys.path)
 from Backend import decision_metrics as decision_metrics_module
-from Backend import chain, evidence, examples, guest_nights, measurements, ranges
+from Backend import chain, evidence, examples, guest_nights, measurements, ranges, stress_tests
 from stage2_flights import flight_train
 from stage3_hotels.fast_trees import FastDepartureEnsemble
 
@@ -1378,6 +1378,8 @@ class Workspace:
         lead effect, and the practical headlines."""
         trust = self.trust()
         practical = self.decision_metrics()
+        stress = [dict(card, example=self.examples().get({"launch": "held_out", "seats": "seats", "exit": "exit", "top": "top"}[card["key"]]))
+                  for card in stress_tests.stress_tests(self)]
         summary = self.backtests["summary"]
         coverage = self.backtests["ranges coverage"]
         lead = self.backtests["lead_effect"]
@@ -1462,7 +1464,7 @@ class Workspace:
             if predictor == "model" and model != performance.DOMESTIC:
                 lead_rows.append({"model": model, "growth_per_30_days": round(float(r["growth per 30 days"]), 2),
                                   "short_lead": round(float(r["short lead"]), 1), "long_lead": round(float(r["long lead"]), 1)})
-        return {"back_test_dates": trust["back_test_dates"], "questions": questions, "technical": trust["rows"],
+        return {"back_test_dates": trust["back_test_dates"], "questions": questions, "technical": trust["rows"], "stress": stress,
                 "coverage": coverage_rows, "lead_effect": lead_rows, "practical": practical["headlines"],
                 "rules": practical["rules"] + " Technical errors are WMAPE: the total missed as a share of the total, per level, mean over the dates. "
                          "Every forecast is compared with what was actually published: the hotel files for arrivals and guests, the flight file for passengers. "
@@ -1501,6 +1503,7 @@ class Workspace:
             scored = self.backtests["scored"]
             self.examples_cache = {
                 "launch": examples.launch_example(scored["flights"], self.flights),
+                "held_out": examples.held_out_countries_example(),
                 "exit": examples.exit_example(self.route_events["table"]),
                 "winter": examples.exit_example(self.route_events["table"], winter=True),
                 "seats": examples.seat_increase_example(self.flights, self.date),
